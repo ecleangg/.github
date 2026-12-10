@@ -154,6 +154,88 @@
       "packageNameTemplate": "opengrep/opengrep",
       "datasourceTemplate": "github-release-attachments",
       "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "ShellCheck pinned release binary (amd64) in security.yml and verify.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/(security|verify)\\.yml$/"
+      ],
+      "matchStrings": [
+        "SHELLCHECK_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?SHELLCHECK_SHA256_AMD64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "koalaman/shellcheck",
+      "packageNameTemplate": "koalaman/shellcheck",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "ShellCheck pinned release binary (arm64) in security.yml and verify.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/(security|verify)\\.yml$/"
+      ],
+      "matchStrings": [
+        "SHELLCHECK_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?SHELLCHECK_SHA256_ARM64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "koalaman/shellcheck",
+      "packageNameTemplate": "koalaman/shellcheck",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "Trivy pinned release binary (amd64) in security.yml and actions/trivy-image",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/security\\.yml$/",
+        "/^\\.github/actions/trivy-image/action\\.yml$/"
+      ],
+      "matchStrings": [
+        "TRIVY_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?TRIVY_SHA256_AMD64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "aquasecurity/trivy",
+      "packageNameTemplate": "aquasecurity/trivy",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "Trivy pinned release binary (arm64) in security.yml and actions/trivy-image",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/security\\.yml$/",
+        "/^\\.github/actions/trivy-image/action\\.yml$/"
+      ],
+      "matchStrings": [
+        "TRIVY_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?TRIVY_SHA256_ARM64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "aquasecurity/trivy",
+      "packageNameTemplate": "aquasecurity/trivy",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "Versions pinned with a trailing `# renovate: datasource=<ds> depName=<name> [extractVersion=<re>]` comment in the shared workflows and actions (Node.js for helper scripts, rustup)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/(workflows|actions)/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?\\s*#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)(?:\\s+extractVersion=(?<extractVersion>\\S+))?"
+      ]
+    },
+    {
+      "description": "uv's pinned `required-version` (== pin) in uv.toml and pyproject.toml; the setup-uv action reads it",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)uv\\.toml$/",
+        "/(^|/)pyproject\\.toml$/"
+      ],
+      "matchStrings": [
+        "required-version\\s*=\\s*[\"']==?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']"
+      ],
+      "depNameTemplate": "uv",
+      "packageNameTemplate": "uv",
+      "datasourceTemplate": "pypi"
     }
   ]
 }
