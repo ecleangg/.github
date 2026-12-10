@@ -234,7 +234,7 @@ jobs:
             [ -z "$latest" ] || args+=(--notes-start-tag "$PREFIX$latest")
           fi
           [ "$DRAFT" != true ] || args+=(--draft)
-          gh release create "$tag" "${args[@]}"
+          gh release create --repo "$REPO" "$tag" "${args[@]}"
           info="$(release_of)"
           out released true; out release-id "${info% *}"; out draft "${info#* }"
           summary "Released \`$tag\` ($bump) from \`$title\`${DRAFT:+ (draft: $DRAFT)}."
