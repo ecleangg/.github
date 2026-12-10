@@ -149,11 +149,6 @@ jobs:
           cache-to: ${{ steps.cache.outputs.to }}
           github-token: ""
           secrets: ${{ steps.cache.outputs.secrets }}
-      - name: Node.js (helper scripts)
-        if: fromJSON(steps.changes.outputs.matches).image && inputs.scan
-        uses: $/.github/actions/setup-node
-        with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
       - name: Scan
         if: fromJSON(steps.changes.outputs.matches).image && inputs.scan
         uses: $/.github/actions/trivy-image
