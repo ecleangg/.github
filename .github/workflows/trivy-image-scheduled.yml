@@ -61,7 +61,7 @@ jobs:
         with:
           version: "26.15.0" # renovate: datasource=node-version depName=node
       - name: Scan the image
-        uses: ecleangg/.github/.github/actions/trivy-image@f59a1b7b9fd06a0216f6787eb772168c791cf2a8 # main
+        uses: $/.github/actions/trivy-image
         with:
           image: ${{ inputs.image }}
           ignore-file: ${{ inputs.ignore-file }}

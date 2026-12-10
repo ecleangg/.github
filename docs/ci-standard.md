@@ -229,15 +229,16 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
 
 ## Callers
 
-- Every `uses:` is pinned to a full commit SHA with a trailing ref comment:
-  `uses: ecleangg/.github/.github/workflows/bun-ci.yml@<sha> # main`. Org policy rejects anything else.
-- During a rollout branch, callers pin the branch SHA and comment the branch name
-  (`# ci/self-hosted-overhaul`). After the branch merges they are re-pinned to `main`.
+- Every `uses:` is pinned to a full commit SHA with the release as its comment:
+  `uses: ecleangg/.github/.github/workflows/bun-ci.yml@<sha> # vX.Y.Z`, where `<sha>` is the commit of
+  that release. Org policy rejects anything else. See [Versioning and pinning](#versioning-and-pinning).
 - Callers grant each job at least `contents: read`; the catalogue lists what more a workflow needs. A
   caller job cannot grant more than the caller workflow's own `permissions`.
 - Workflow templates for new repos are in [`workflow-templates/`](../workflow-templates).
 - Inside this repository the workflows reference their own actions as `$/.github/actions/<name>`
-  (self-repository `uses`); callers always use the full `ecleangg/.github/.github/actions/<name>@<sha>`.
+  (self-repository `uses`, which resolves to this repository at the commit that is running, also when a
+  caller in another repository called the workflow); callers always use the full
+  `ecleangg/.github/.github/actions/<name>@<sha>`. A workflow here never pins this repository by SHA.
 - The workflows use current GitHub Actions syntax: YAML anchors, `case()`, `parallel:` steps,
   `concurrency.queue: max`, job `cache-mode`, `$/` paths. actionlint 1.7.12 does not know some of these
   keys; `config/actionlint.yaml` ignores exactly those messages and nothing else (see [Central config](#central-config)).
@@ -1117,14 +1118,46 @@ Every suppression says why. A suppression without a reason is a finding in revie
 Pull requests are compared with their base, so an old finding never blocks an unrelated change. To see
 the whole backlog, run the workflow by hand or wait for the `schedule` run.
 
+## Versioning and pinning
+
+`ecleangg/.github` and `ecleangg/.github-private` publish semver releases, `vX.Y.Z`, cut by
+release-please from Conventional Commits (`.github/workflows/release.yml`, `release-please-config.json`).
+Merging the release pull request tags the merge commit and publishes the GitHub release, which is
+immutable (repository setting, enforced by the org): the tag, its commit and its assets can never move.
+Callers pin that commit (`@<sha> # vX.Y.Z`); there is no moving `v1` tag and nothing pins `main`.
+
+- Bump: `fix` is a patch, `feat` a minor, `!` or a `BREAKING CHANGE:` footer a major. A change to a
+  reusable workflow or action that callers can see (an input renamed, removed or newly required, an
+  output, a permission, a default that changes behaviour) is breaking. `ci`, `docs`, `chore`,
+  `refactor` and `test` commits release nothing on their own, so use `fix` or `feat` for a change in
+  how a workflow or action behaves, and `ci` for this repository's own pipeline.
+- A release pull request is open whenever unreleased `fix` or `feat` commits exist; merge it when the
+  self-test is green and the batch should reach the callers. Nothing reaches a caller before then.
+- Renovate (the Mend app, org preset `github>ecleangg/.github`, `default.json`) opens one pull request
+  per repository named `ecleangg workflows` that moves every `ecleangg/.github` and
+  `ecleangg/.github-private` pin to the newest release, at any time and without the weekly schedule
+  or the 3 day release age, and merges it when the checks pass (platform automerge). A major release
+  is not merged by itself. The `# vX.Y.Z` comment is what Renovate reads: a `# main` comment is never
+  updated, so a pin with one is wrong.
+- Templates in `workflow-templates/` are copied into callers, so they carry release pins too and
+  Renovate updates them in this repository (`chore(deps)` commits, which release nothing).
+- Inside this repository nothing pins this repository: its workflows use `$/.github/...`. A reusable
+  workflow cannot use `./` for its own actions, because there it is the caller's checkout.
+- `.github-private` may call `.github` releases; `.github` never uses `.github-private` (only the
+  templates name its release-please workflows, and a template is a caller). `.github-private` is
+  released the same way.
+- Moving every pin by hand, for the first move off `# main` or when Renovate is behind:
+  `scripts/repin-release.sh v1.0.0 v1.0.0 ../repo-a ../repo-b`. It rewrites the pins and commits nothing.
+- Trying an unreleased change from a branch: pin the branch SHA with the branch name as the comment
+  (`# ci/my-branch`) in a draft pull request, and re-pin to a release before it merges.
+
 ## How the pins stay fresh
 
 The org Renovate preset (`github>ecleangg/.github`) enables `helpers:pinGitHubActionDigests`, so
-Renovate rewrites every `uses:` to a full SHA with a ref comment and opens PRs when a new release or
-commit appears, for the `ecleangg/.github` and `ecleangg/.github-private` reusable workflows and
-actions too (callers pin `# main`). Org policy
-rejects a workflow whose action or reusable workflow is not pinned to a full SHA, and only allows
-GitHub-owned actions, verified creators and the org allowlist.
+Renovate rewrites every other `uses:` to a full SHA with a version comment and opens PRs when a new
+release appears; the `ecleangg` pins follow the rule in [Versioning and pinning](#versioning-and-pinning).
+Org policy rejects a workflow whose action or reusable workflow is not pinned to a full SHA, and only
+allows GitHub-owned actions, verified creators and the org allowlist.
 
 The scanner binaries inside `security.yml` and `actions/trivy-image` (actionlint, zizmor, TruffleHog,
 OSV-Scanner, Opengrep, Trivy) are downloaded from the vendor release and verified with `sha256sum -c`

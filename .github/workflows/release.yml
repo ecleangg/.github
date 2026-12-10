@@ -1,0 +1,46 @@
+# Cuts the versioned releases (vX.Y.Z) that callers pin: release-please keeps a release pull request
+# open with the version bump and CHANGELOG.md from Conventional Commits, and merging it tags the
+# merge commit and publishes the GitHub release (immutable, see docs/ci-standard.md). Not the shared
+# release-please.yml of ecleangg/.github-private: this repository must not depend on it.
+# The eclean CI app token (OpenBao role ci-github) is needed because the workflow token cannot open
+# pull requests in this org; without it the run warns and releases nothing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write # Labels on the release pull request.
+      id-token: write # OpenBao, for the eclean CI app key.
+    steps:
+      - id: token
+        uses: $/.github/actions/app-token
+        with:
+          permissions: |
+            contents: write
+            pull-requests: write
+            issues: write
+      - name: No eclean CI app token
+        if: steps.token.outputs.app != 'true'
+        run: |
+          echo "::warning title=Release skipped::No eclean CI app token for this repository (OpenBao role ci-github); nothing released."
+          echo "Release skipped: no eclean CI app token (OpenBao role \`ci-github\`)." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.token.outputs.app == 'true'
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

@@ -46,4 +46,5 @@ full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 | [`rulesets/`](rulesets) | Org rulesets, applied with `scripts/apply-rulesets.sh` |
 | [`scripts/`](scripts) | Hook installer, commit signing setup, ruleset, environment and repo sync scripts |
 | `renovate.json`, `default.json` | The org Renovate preset (`github>ecleangg/.github`) |
+| `release-please-config.json` | Versioned releases (`vX.Y.Z`) of this repo, see [Versioning and pinning](docs/ci-standard.md#versioning-and-pinning) |
 | `settings.yml` | Repo settings |

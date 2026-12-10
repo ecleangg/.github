@@ -80,6 +80,37 @@
       "groupName": "github actions (major)"
     },
     {
+      "description": "Callers pin ecleangg/.github and ecleangg/.github-private to a release commit with a `# vX.Y.Z` comment; one PR per repo moves them all, outside the weekly schedule, and merges itself when green (majors wait for review). Must stay after the github actions (major) rule above so its groupName wins",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ecleangg/.github",
+        "ecleangg/.github-private"
+      ],
+      "groupName": "ecleangg workflows",
+      "schedule": [
+        "at any time"
+      ],
+      "minimumReleaseAge": null,
+      "automerge": true,
+      "platformAutomerge": true
+    },
+    {
+      "description": "A major release of the shared workflows can rename or drop inputs: review it",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ecleangg/.github",
+        "ecleangg/.github-private"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
       "description": "Rust toolchain stays pinned and moves by hand with the Dockerfile RUST_VERSION",
       "matchManagers": [
         "rust-toolchain"
