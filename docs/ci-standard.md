@@ -17,9 +17,9 @@ repository; the self-hosted pool in a private one (or when the event carries no 
 
 | Pool | Labels | Use |
 | --- | --- | --- |
-| Linux | `["self-hosted","Linux","X64"]` (default) | Everything. Five ephemeral just-in-time runners on one x64 host (prd-ams-ci-01) |
-| Linux heavy | `["self-hosted","Linux","X64","heavy"]` | Builds, tests, E2E, image builds: 3 runners. Opt-in, see [Runner pools](#runner-pools) |
-| Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, aggregators: 2 runners. Opt-in |
+| Linux | `["self-hosted","Linux","X64"]` (default) | Everything. Five ephemeral just-in-time CI runners on one x64 host (prd-ams-ci-01), plus a sixth that is deploy-only (see [Deploy runner](#deploy-runner)) |
+| Linux heavy | `["self-hosted","Linux","X64","heavy"]` | Builds, tests, E2E, image builds: 2 runners. Opt-in, see [Runner pools](#runner-pools) |
+| Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, aggregators: 3 runners. Opt-in |
 | Windows | `["self-hosted","Windows","X64"]` | Windows-only work that needs no secrets |
 | GitHub-hosted | `ubuntu-24.04`, `ubuntu-slim` | Public repos: the self-hosted groups do not serve them. This repository's own self-test runs on `ubuntu-slim` |
 
@@ -75,7 +75,7 @@ same cache.
 
 ### Runner pools
 
-prd-ams-ci-01 splits its five runners into 3 `heavy` and 2 `light` (playbooks `github_runner_pools`), so
+prd-ams-ci-01 splits its five CI runners into 2 `heavy` and 3 `light` (playbooks `github_runner_pools`), so
 a gate or a lint never waits behind a build. Every runner also keeps `self-hosted`, `Linux` and `X64`, so
 workflows asking only for those still run on any of them. The shared workflows pick a pool per job when
 `runs-on` is left empty (its default):
@@ -95,7 +95,7 @@ Cutover order (a job asking for a label no runner has queues until it times out)
 
 1. Merge this change; consumers keep their pinned SHAs and see no difference.
 2. Apply the playbooks change (ecleangg/playbooks, "Runner pools") and restart each runner when idle, until
-   `gh api orgs/ecleangg/actions/runners` shows `heavy` on 3 and `light` on 2.
+   `gh api orgs/ecleangg/actions/runners` shows `heavy` on 2 and `light` on 3.
 3. Repin consumers to the new SHA of these workflows (still no change while the variable is unset).
 4. Set `CI_RUNNER_POOLS=on` for one repository, watch a run, then for the org. Set it to anything else, or
    delete it, to go back at once; no repin needed.
@@ -103,10 +103,17 @@ Cutover order (a job asking for a label no runner has queues until it times out)
    `["self-hosted","light"]`, then drop the base labels from the runners (playbooks
    `github_runner_pool_keep_base_labels: false`).
 
+### Deploy runner
+
+Production deploys run on one deploy-only runner (labels `self-hosted`, `Linux`, `X64`, `deploy`) in the org runner
+group `deploy`, restricted to the deploy workflows on `main`, so a deploy never queues behind CI and no CI job is ever
+offered it, although it carries the base labels. It is the sixth runner on prd-ams-ci-01 until ecleangg/infra's deploy
+runner replaces it (infra docs/plan.md, D29). Never put `deploy` in a CI workflow's `runs-on`; it takes no heavy-job slot.
+
 ## Heavy-job slots
 
 A runner takes one job, and a host has more runners than CPU for heavy jobs: prd-ams-ci-01 (Linux) is a
-10 vCPU / 32 GiB VM with about 5 runners, prd-ams-ci-02 (Windows) a 12 vCPU / 40 GiB VM with 4 lanes.
+10 vCPU / 32 GiB VM with 5 CI runners (and the deploy-only one), prd-ams-ci-02 (Windows) a 12 vCPU / 40 GiB VM with 4 lanes.
 Rust build and test (`rust-ci`), browser E2E (`bun-ci` with `playwright-browsers`) and image builds
 (`docker-build`) therefore call [`actions/host-slot`](#actionshost-slot) before their heavy steps: a host
 runs at most N of them at once and the rest queue, holding a runner but no CPU. Lint, format, secret scans,
