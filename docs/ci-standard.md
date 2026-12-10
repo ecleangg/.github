@@ -37,7 +37,7 @@ workflows asking only for those still run on any of them. The shared workflows p
 | Pool | Jobs |
 | --- | --- |
 | `heavy` | `rust-ci`, `docker-build`, `verify`; `bun-ci` `verify` when `playwright-browsers` is set; `go-ci` when `postgres` is set |
-| `light` | `pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `stale`, `package-prune`, `trivy-image-scheduled`, every `security` job; `bun-ci` (`verify` without Playwright, and `build`) and `go-ci` without `postgres` |
+| `light` | `pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `package-prune`, `trivy-image-scheduled`, every `security` job; `bun-ci` (`verify` without Playwright, and `build`) and `go-ci` without `postgres` |
 
 The routing is **off** until the variable `CI_RUNNER_POOLS` is `on` (repository or org variable); off, every
 job asks for `["self-hosted","Linux","X64"]` as before. A caller's own `runs-on` always wins: a JSON array,
@@ -120,7 +120,8 @@ native column themselves.
   `opengrep` and `trivy-config` wait for ready for review.
 - The `ready_for_review` event starts full CI. Callers list it in `pull_request.types`.
 - A skipped job counts as passed for required checks, so a draft never blocks on them.
-- A new push to a pull request cancels that pull request's older runs; every other event (push to `main`, schedule, release, dispatch) gets a run-unique concurrency group and is never cancelled or deduplicated. Callers use `group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`.
+- A new push to a pull request cancels that pull request's older runs; every other event (push to `main`, schedule, release, dispatch) gets a run-unique concurrency group and is never cancelled or deduplicated. Callers use `group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. The `repo-health` and `pr-comments` templates serialize per workflow (or branch) and never cancel. The reusables set no `concurrency` of their own (a group shared with the caller's cancels the caller), except `security.yml`.
+- `verify.yml` points `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` at the job's temp directory, so `uv tool install` environments are per job while the wheel cache stays shared. `uvx` builds its throwaway environments inside the shared cache; pin and install tools with `uv tool install <tool>==<version>` instead.
 
 ## Changed-files policy
 
@@ -318,7 +319,7 @@ version). Permissions: `contents: read`.
 | `env` | empty | `NAME=value` lines (no secrets) |
 | `filters` | `code: * !*.md ...` | `actions/changed-files` filters |
 | `full-patterns` | empty | Extra globs that make a pull request check everything |
-| `tools` | empty | `go install` targets pinned to a version, e.g. `golang.org/x/vuln/cmd/govulncheck@v1.1.4` |
+| `tools` | empty | `go install` targets pinned to a version, e.g. `golang.org/x/vuln/cmd/govulncheck@v1.1.4`. Built once per tool list and Go version, then restored from the runner cache (`actions/cache` on GitHub-hosted runners) |
 | `postgres` | empty | Postgres image for the tests (`DATABASE_URL` is set for the test and extra steps) |
 | `format` | gofmt on changed files (`ci-scope --ext go`) | Format check |
 | `lint` | `go vet $PACKAGES` | `$PACKAGES` is the affected packages or `./...` |
@@ -458,7 +459,7 @@ Outputs: `workflows-blocking`, `secrets-blocking`, `osv-blocking`, `opengrep-blo
 `trivy-config-blocking` (counts). The self-hosted lane is x64: the scanners do not run on arm.
 
 The Opengrep rules are the Semgrep rules repository at a pinned commit, checked out into
-`.opengrep-rules` during the run. They fall under the Semgrep Rules License v1.0 (internal business
+`.opengrep-rules` during the run (sparse: only the `typescript` and `javascript` rule directories). They fall under the Semgrep Rules License v1.0 (internal business
 use): never commit them or copy them anywhere. Opengrep has no telemetry and no `--metrics` flag.
 
 ```yaml
@@ -699,24 +700,6 @@ jobs:
       pull-requests: write
     uses: ecleangg/.github/.github/workflows/pr-comments.yml@<sha> # <ref>
 ```
-
-#### stale
-
-`stale.yml`: superseded by the `stale` job of `repo-health.yml` (90 days, drafts included, exempt
-`pinned,security,keep`); new callers use that. Kept unchanged for existing callers: wraps `actions/stale`
-with the former defaults. Permissions: `issues: write`, `pull-requests: write`, `id-token: write` (it acts as
-eclean-ci[bot] like the `stale` job of `repo-health.yml`, with the same fallback).
-
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `days-before-stale` | `60` | Inactivity before an item is marked stale |
-| `days-before-close` | `14` | Days after stale before it is closed |
-| `stale-label` | `stale` | Label added |
-| `exempt-labels` | `pinned,security,repo-health` | Never marked stale |
-| `exempt-draft-pr` | `true` | Draft pull requests are exempt |
-| `operations-per-run` | `100` | API operation limit |
-| `stale-message` | text | Comment when marked stale |
-| `close-message` | text | Comment when closed |
 
 ### Composite actions
 

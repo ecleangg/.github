@@ -23,7 +23,6 @@ full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 | [`pr-hygiene.yml`](docs/ci-standard.md#pr-hygiene) | Conventional Commits title (release-please reads these), labels |
 | [`repo-health.yml`](docs/ci-standard.md#repo-health) | Weekly housekeeping: standard files, stale items, old run logs, artifacts and caches |
 | [`package-prune.yml`](docs/ci-standard.md#package-prune) | Daily and after-publish prune of container and npm package versions: keeps the latest and everything pinned |
-| [`stale.yml`](docs/ci-standard.md#stale) | Stale issue and pull request handling (superseded by `repo-health.yml`) |
 
 ## Composite actions
 

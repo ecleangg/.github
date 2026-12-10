@@ -5,6 +5,10 @@ on:
     - cron: "41 5 * * *" # Daily 05:41 UTC; artifacts older than 3 days go (the quota counts them by the hour)
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

@@ -36,7 +36,7 @@ on:
         type: string
         default: ""
       tools:
-        description: "Newline-separated `go install` targets pinned to a version (prebuilt into GOPATH/bin, kept in the shared cache), e.g. golang.org/x/vuln/cmd/govulncheck@v1.1.4"
+        description: "Newline-separated `go install` targets pinned to a version (prebuilt once per tool list and Go version, kept in the runner cache), e.g. golang.org/x/vuln/cmd/govulncheck@v1.1.4"
         type: string
         default: ""
       postgres:
@@ -153,16 +153,46 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
       # The audit runs on every event, also when the checks are skipped (no code change, or the tree
       # already passed), and its tool may be one of these.
-      - name: Install Go tools
+      - name: Go tools cache key
+        id: tools
         if: (steps.run.outputs.code == 'true' || inputs.audit != '') && inputs.tools != ''
         env:
           TOOLS: ${{ inputs.tools }}
         run: |
-          while IFS= read -r tool; do
-            [ -n "$tool" ] || continue
-            go install "$tool"
-          done <<< "$TOOLS"
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "key=go-tools-$(go env GOOS GOARCH GOVERSION | tr "\n" - )$(sha256sum <<< "$TOOLS" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # The pinned tools are built once per tool list and Go version, then restored from the runner's
+      # disk (actions/cache on GitHub-hosted runners).
+      - name: Restore Go tools
+        id: tools-cache
+        if: steps.tools.outcome == 'success'
+        uses: $/.github/actions/local-cache/restore
+        with:
+          path: gobin
+          working-directory: ${{ runner.temp }}
+          key: ${{ steps.tools.outputs.key }}
+          scope: shared
+      - name: Install Go tools
+        if: steps.tools.outcome == 'success'
+        env:
+          TOOLS: ${{ inputs.tools }}
+          HIT: ${{ steps.tools-cache.outputs.cache-hit }}
+          GOBIN: ${{ runner.temp }}/gobin
+        run: |
+          if [ "$HIT" != true ]; then
+            while IFS= read -r tool; do
+              [ -n "$tool" ] || continue
+              go install "$tool"
+            done <<< "$TOOLS"
+          fi
+          echo "$GOBIN" >> "$GITHUB_PATH"
+      - name: Save Go tools
+        if: ${{ steps.tools.outcome == 'success' && steps.tools-cache.outputs.cache-hit != 'true' }}
+        uses: $/.github/actions/local-cache/save
+        with:
+          path: gobin
+          working-directory: ${{ runner.temp }}
+          key: ${{ steps.tools.outputs.key }}
+          scope: shared
       - name: Postgres
         id: postgres
         if: steps.run.outputs.code == 'true' && inputs.postgres != ''

@@ -122,6 +122,10 @@ jobs:
             else echo "::error::No verify command: set the command input"; exit 1
             fi
           fi
+          # uv tool environments are per job: concurrent jobs on a runner never extract into the same
+          # tool directory. The wheel cache (UV_CACHE_DIR) stays shared; uv locks it.
+          export UV_TOOL_DIR="$RUNNER_TEMP/uv-tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/uv-bin"
+          export PATH="$UV_TOOL_BIN_DIR:$PATH"
           echo "Running: $CMD"
           bash -euo pipefail -c "$CMD"
       - name: Record the result
