@@ -19,7 +19,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: ecleangg/.github/.github/workflows/rust-ci.yml@f59a1b7b9fd06a0216f6787eb772168c791cf2a8 # main
+    uses: ecleangg/.github/.github/workflows/rust-ci.yml@37ece5693f054034db136a3ddde8b866af064113 # main
     with:
       tools: cargo-deny
       audit: cargo deny check advisories
@@ -32,4 +32,4 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write
-    uses: ecleangg/.github-private/.github/workflows/release-plz.yml@6eaaf4212344274814ef7168b2e457b82b96bcc9 # main
+    uses: ecleangg/.github-private/.github/workflows/release-plz.yml@5de2dbaadd5c3c96f125b8e52a0cc6b87d8ec525 # main
