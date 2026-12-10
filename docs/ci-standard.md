@@ -477,7 +477,9 @@ workflow) unless the `registry_username` and `registry_password` secrets are pas
 
 Caller permissions: `contents: read`, `packages: write` (ghcr.io), `id-token: write` (cosign, OpenBao). No
 `attestations: write`: the provenance is BuildKit's and the signature cosign's. Callers trigger on release
-tags (`push: tags: ['v*']`) or `workflow_dispatch`.
+tags (`push: tags: ['v*']`) or `workflow_dispatch`, or after [`version`](#version) on a push to the default
+branch (see [Versioning and pinning](#versioning-and-pinning)): version tags only from a release, commit
+tags for every other merge, nothing for pull requests.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -489,7 +491,9 @@ tags (`push: tags: ['v*']`) or `workflow_dispatch`.
 | `packages-secret` | `false` | The workflow token as BuildKit secret `github_packages_token` |
 | `forgejo-npm` | `false` | A read-only Forgejo token from OpenBao (role `ci-npm-read`) as BuildKit secret `forgejo_packages_token`. Needs `id-token: write` |
 | `ref` | triggering commit | Commit to build (a `workflow_run` caller passes `head_sha`) |
-| `tags` | branch, semver, short sha | `docker/metadata-action` rules; `type=raw,value=...` for explicit tags. A `v0.*` tag gets no bare `0` |
+| `tags-mode` | `auto` | `commit`: `sha-<short>` and the branch name (`main`); `release`: `X.Y.Z`, `X.Y`, `X`, `latest` and `sha-<short>` from `version`; `auto`: by event (a `v*` tag push gets the version tags) |
+| `version` | empty | The release version for `tags-mode: release` (no prefix) |
+| `tags` | by `tags-mode` | `docker/metadata-action` rules replacing the mode's defaults; `type=raw,value=...` for explicit tags. A 0.x version gets no bare `0` |
 | `sha-tag-long` | `false` | Also `sha-<40 characters>` |
 | `labels` | empty | Extra `key=value` image labels |
 | `reproducible`, `source-date-epoch` | `false`, commit time | `SOURCE_DATE_EPOCH`, rewritten layer timestamps, pinned created label |
@@ -523,6 +527,23 @@ jobs:
       registry: git.eclean.gg
       runs-on: ''
       forgejo-npm: true
+```
+
+On a push to the default branch, run `version` first and publish after it:
+
+```yaml
+jobs:
+  version:
+    permissions: { contents: write, pull-requests: read }
+    uses: ecleangg/.github/.github/workflows/version.yml@<sha> # <ref>
+  publish:
+    needs: version
+    if: github.event_name == 'push'
+    permissions: { contents: read, packages: write, id-token: write }
+    uses: ecleangg/.github/.github/workflows/image-publish.yml@<sha> # <ref>
+    with:
+      tags-mode: ${{ needs.version.outputs.released == 'true' && 'release' || 'commit' }}
+      version: ${{ needs.version.outputs.version }}
 ```
 
 #### pr-gate
