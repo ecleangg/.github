@@ -82,6 +82,10 @@ jobs:
         run: |
           echo "::error title=Package prune aborted::No eclean CI app token (OpenBao role ci-${GITHUB_REPOSITORY#*/} or the app's contents permission is missing, or this is not a run from the default branch): the pin sources cannot be read, so nothing is pruned."
           exit 1
+      - name: Node.js (helper scripts)
+        uses: $/.github/actions/setup-node
+        with:
+          version: "26.15.0" # renovate: datasource=node-version depName=node
       - uses: $/.github/actions/package-prune
         with:
           packages: ${{ inputs.packages }}

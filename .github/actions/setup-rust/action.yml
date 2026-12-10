@@ -1,0 +1,84 @@
+name: Set up Rust
+description: >-
+  The Rust toolchain a project pins in rust-toolchain.toml (channel, profile, components, targets),
+  installed with rustup. rustup itself comes from a pinned rustup-init release (checked against the
+  checksum static.rust-lang.org publishes for that version) when the runner has none. On the
+  self-hosted runners RUSTUP_HOME and CARGO_HOME are persistent, so a hit costs about a second; the
+  first install of a toolchain runs under the tool lock because concurrent `rustup toolchain install`
+  of one toolchain race. GitHub-hosted runners have rustup already. Works on Linux and, in Git Bash,
+  Windows. See docs/ci-standard.md.
+inputs:
+  working-directory:
+    description: "Where rust-toolchain.toml lives, relative to the workspace"
+    required: false
+    default: "."
+  fallback-toolchain:
+    description: "Toolchain when there is no rust-toolchain(.toml); a warning asks for a pin"
+    required: false
+    default: stable
+  rustup-version:
+    description: "rustup release to bootstrap with when the runner has no rustup"
+    required: false
+    default: 1.29.3 # renovate: datasource=github-tags depName=rust-lang/rustup
+runs:
+  using: composite
+  steps:
+    - name: Rustup
+      id: rustup
+      shell: bash
+      env:
+        RUSTUP_VERSION: ${{ inputs.rustup-version }}
+      # The PATH entry is CARGO_HOME's bin, where rustup's proxies live.
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+        exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
+        export PATH="$cargo_home/bin:$PATH"
+        if ! command -v rustup > /dev/null; then
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) target=x86_64-unknown-linux-gnu ;;
+            Linux-ARM64) target=aarch64-unknown-linux-gnu ;;
+            Windows-X64) target=x86_64-pc-windows-msvc ;;
+            *) echo "::error::no rustup-init for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
+          esac
+          lock="$GITHUB_ACTION_PATH/../tool-lock/lock.sh"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then trap 'LOCK_NAME=rustup bash "$lock" release' EXIT; LOCK_NAME=rustup bash "$lock" acquire; fi
+          if ! command -v rustup > /dev/null; then
+            tmp="$(mktemp -d)"
+            trap 'rm -rf "$tmp"; LOCK_NAME=rustup bash "$lock" release' EXIT
+            base="https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$target"
+            curl -fsSL --retry 3 -o "$tmp/rustup-init$exe" "$base/rustup-init$exe"
+            curl -fsSL --retry 3 -o "$tmp/rustup-init.sha256" "$base/rustup-init$exe.sha256"
+            (cd "$tmp" && sha256sum -c --status <<< "$(cut -d' ' -f1 rustup-init.sha256)  rustup-init$exe")
+            chmod +x "$tmp/rustup-init$exe"
+            "$tmp/rustup-init$exe" -y --no-modify-path --profile minimal --default-toolchain none
+          fi
+        fi
+        echo "$cargo_home/bin" >> "$GITHUB_PATH"
+        echo "hash=$(cat rust-toolchain.toml rust-toolchain 2> /dev/null | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        rustup --version 2> /dev/null | head -n 1
+      working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
+    - name: Toolchain
+      shell: bash
+      env:
+        FALLBACK: ${{ inputs.fallback-toolchain }}
+        LOCK_NAME: rust-${{ steps.rustup.outputs.hash }}
+      working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
+      # RUSTUP_TOOLCHAIN is set only for a project without a pin.
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+        install="rustup toolchain install"
+        if [ ! -f rust-toolchain.toml ] && [ ! -f rust-toolchain ]; then
+          echo "::warning title=Rust not pinned::No rust-toolchain.toml: using $FALLBACK. Pin the toolchain in the repository so Renovate can bump it."
+          export RUSTUP_TOOLCHAIN="$FALLBACK"
+          echo "RUSTUP_TOOLCHAIN=$FALLBACK" >> "$GITHUB_ENV"
+          install="rustup toolchain install $FALLBACK --profile minimal --component clippy --component rustfmt"
+        fi
+        if ! rustup which rustc > /dev/null 2>&1; then
+          lock="$GITHUB_ACTION_PATH/../tool-lock/lock.sh"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then trap 'bash "$lock" release' EXIT; bash "$lock" acquire; fi
+          rustup which rustc > /dev/null 2>&1 || $install
+        fi
+        rustc --version
+        cargo --version

@@ -13,8 +13,9 @@
 #   (except a verify job with a coverage file, whose report is the baseline and covers everything).
 # - Workspace caches (cache-paths) live on the self-hosted runner's disk (actions/local-cache); every
 #   ref restores its own newest entry or the default branch's, and saves its own (one per ref).
-#   Bun itself is installed on those runners (the version file's pin is fetched when it differs), and
-#   its package cache is on their disk already.
+#   The runners have no Bun or Node.js of their own: the pinned Bun release (bun-version-file) and
+#   Node.js version (node-version-file) come from the persistent tool caches, and the package caches
+#   are on their disk already.
 # - A job that already passed on the same git tree skips its steps (actions/test-results,
 #   `reuse-results`); the default branch's verify still runs when it reports coverage.
 name: Bun CI
@@ -34,6 +35,14 @@ on:
         description: "File setup-bun reads the Bun version from, relative to working-directory"
         type: string
         default: package.json
+      node-version-file:
+        description: "File the Node.js version is read from (.node-version, .nvmrc, or a package.json with engines.node), relative to working-directory; tools run by Node (vite, playwright, svelte-check) use it. The runners have no Node.js of their own"
+        type: string
+        default: .node-version
+      node-version:
+        description: "Node.js version (an alias such as lts/* or a major) when node-version-file is missing; a warning asks for a pin"
+        type: string
+        default: lts/*
       forgejo-npm:
         description: "Read @ecleangg packages from our Forgejo registry: NODE_AUTH_TOKEN becomes a read-only token from OpenBao (kv/ci/npm-read/forgejo-registry, through the ci-npm-read role) instead of the workflow token. Pair it with a `registries` value for https://git.eclean.gg/api/packages/ecleangg/npm/"
         type: boolean
@@ -203,21 +212,29 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = true ] || echo "Nothing to run: skipping." >> "$GITHUB_STEP_SUMMARY"
-      # The self-hosted runners have Bun installed; GitHub-hosted runners set it up.
+      # GitHub-hosted runners set Bun up with oven-sh/setup-bun; the self-hosted runners, which have
+      # none, get the pinned release from bun-pin into their persistent Bun directory.
       - &setup-bun
         if: steps.run.outputs.code == 'true' && runner.environment == 'github-hosted'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: ${{ inputs.working-directory }}/${{ inputs.bun-version-file }}
           registries: ${{ inputs.registries }}
-      # Self-hosted runners have a Bun installed; a project pinning another version gets that exact
-      # release, downloaded once (checksum-verified) into the shared Bun directory.
+      # The exact release the project pins, downloaded once (checksum-verified) into the shared Bun
+      # directory.
       - &pin-bun
         name: Bun version
         if: steps.run.outputs.code == 'true'
         uses: $/.github/actions/bun-pin
         with:
           version-file: ${{ inputs.working-directory }}/${{ inputs.bun-version-file }}
+      - &setup-node
+        name: Node.js
+        if: steps.run.outputs.code == 'true'
+        uses: $/.github/actions/setup-node
+        with:
+          node-version-file: ${{ inputs.working-directory }}/${{ inputs.node-version-file }}
+          fallback-version: ${{ inputs.node-version }}
       - name: Restore workspace caches
         id: cache
         if: steps.run.outputs.code == 'true' && inputs.cache-paths != ''
@@ -331,6 +348,7 @@ jobs:
       - *env
       - *setup-bun
       - *pin-bun
+      - *setup-node
       - name: Restore build caches
         id: cache
         if: steps.run.outputs.code == 'true' && inputs.build-cache-paths != ''

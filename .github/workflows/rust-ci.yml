@@ -6,8 +6,9 @@
 #   holding them and every member depending on them; it prints nothing when no member changed.
 #   Pushes, schedules, manual runs and pull requests touching Cargo.lock, a Cargo.toml, the toolchain
 #   pin or tool configuration check the whole workspace (`--workspace`).
-# - The toolchain comes from rust-toolchain.toml through rustup (on the self-hosted runners in the
-#   shared RUSTUP_HOME), rustc runs behind the runner's sccache, and `target` is kept on the runner's
+# - The toolchain comes from rust-toolchain.toml through rustup, set up per job by actions/setup-rust
+#   (on the self-hosted runners into the shared, persistent RUSTUP_HOME; they have none of their
+#   own), rustc runs behind the runner's sccache, and `target` is kept on the runner's
 #   disk between runs (actions/local-cache). The entry is per job variant (the steps it runs, `env`,
 #   `tools`, `cache-key`), toolchain and Cargo.lock, so two jobs building different things never share
 #   one. It holds the compiled dependencies only (workspace members, incremental state, coverage data
@@ -62,7 +63,11 @@ on:
         type: string
         default: ""
       bun-version-file:
-        description: "File pinning the Bun version the setup uses (package.json packageManager/engines.bun, or .bun-version), relative to the repository root; empty: the runner's Bun"
+        description: "File pinning the Bun version the setup uses (package.json packageManager/engines.bun, or .bun-version), relative to the repository root; empty: no Bun is set up (the runners have none)"
+        type: string
+        default: ""
+      node-version-file:
+        description: "File pinning the Node.js version the setup uses (.node-version, .nvmrc), relative to the repository root; empty: no Node.js is set up (the runners have none)"
         type: string
         default: ""
       tools:
@@ -215,6 +220,12 @@ jobs:
           working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
           key: ${{ steps.keys.outputs.target }}
           lookup-only: true
+      # rust-toolchain.toml's pin, from rustup (see actions/setup-rust). Before the members are
+      # listed: `cargo metadata` needs the toolchain, and the audit and cargo tools below do too.
+      - name: Toolchain
+        uses: $/.github/actions/setup-rust
+        with:
+          working-directory: ${{ inputs.working-directory }}
       - name: Export env and the affected members
         id: run
         env:
@@ -248,26 +259,33 @@ jobs:
         with:
           slots-linux: ${{ vars.CI_HEAVY_SLOTS_LINUX }}
           slots-windows: ${{ vars.CI_HEAVY_SLOTS_WINDOWS }}
-      - name: Toolchain
+      - name: Zero the sccache stats
         if: steps.run.outputs.code == 'true'
         run: |
-          # rustup installs the rust-toolchain.toml pin (into the shared RUSTUP_HOME on our runners).
-          rustup show active-toolchain || rustup toolchain install
-          rustc --version
-          cargo --version
           if command -v sccache > /dev/null && [ -n "${RUSTC_WRAPPER:-}" ]; then sccache --zero-stats > /dev/null || true; fi
       # The audit runs on every event, also when the checks are skipped (no code change, or the tree
-      # already passed), and its tool may be one of these: they don't persist between jobs.
+      # already passed), and its tool may be one of these (installed into CARGO_HOME's bin: persistent on the self-hosted
+      # runners, where an installed version is not fetched again, and an atomic rename per binary).
       - name: Install cargo tools
         if: (steps.run.outputs.code == 'true' || inputs.audit != '') && inputs.tools != ''
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: ${{ inputs.tools }}
+      - name: Bun (GitHub-hosted runners)
+        if: steps.run.outputs.code == 'true' && inputs.bun-version-file != '' && runner.environment == 'github-hosted'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ${{ inputs.bun-version-file }}
       - name: Bun version
         if: steps.run.outputs.code == 'true' && inputs.bun-version-file != ''
         uses: $/.github/actions/bun-pin
         with:
           version-file: ${{ inputs.bun-version-file }}
+      - name: Node.js
+        if: steps.run.outputs.code == 'true' && inputs.node-version-file != ''
+        uses: $/.github/actions/setup-node
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
       - name: Restore target
         id: cache
         if: steps.run.outputs.code == 'true' && inputs.cache-target
@@ -333,6 +351,11 @@ jobs:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
           CMD: ${{ inputs.coverage }}
         run: bash -euo pipefail -c "$CMD"
+      - name: Node.js (helper scripts)
+        if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+        uses: $/.github/actions/setup-node
+        with:
+          version: "26.15.0" # renovate: datasource=node-version depName=node
       - name: Coverage summary
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' && hashFiles(format('{0}/{1}', inputs.working-directory, inputs.coverage-file)) != '' }}
         uses: $/.github/actions/coverage-summary

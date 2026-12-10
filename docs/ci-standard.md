@@ -39,10 +39,39 @@ Rules for the choice:
 The Linux lanes share persistent caches on the host: cargo, rustup, sccache, bun, npm, go, uv, the
 runner tool cache, Playwright browsers, and `CI_LOCAL_CACHE` (used by `actions/local-cache`).
 
-Installed on the runners: Node 26 LTS, Bun, Go (`GOTOOLCHAIN=auto`), rustup with stable, uv, gh, jq,
-ShellCheck, a C toolchain, CMake, Clang, ansible-lint, Docker with buildx, Playwright system libraries.
-The setup actions (`setup-bun`, `setup-go`, Rust toolchain installs) run only on GitHub-hosted runners
-(`runner.environment == 'github-hosted'`); on the self-hosted lanes the tool is already there.
+The runners carry only the OS layer: gh, jq, Python 3, curl and unzip, a C toolchain, CMake, Clang, Docker with
+buildx, Playwright system libraries, sccache, and the caches above. They have no Go, Node.js, Bun, Rust,
+uv or CLI tool of their own: the shared workflows set each one up per job (see
+[Toolchains and tools](#toolchains-and-tools)), the same way on GitHub-hosted runners, which public
+repositories always use.
+
+### Toolchains and tools
+
+Versions are pinned in the repository that uses them, and Renovate bumps them; the shared workflows read
+the pin and fail or warn without one.
+
+| Toolchain | Pin the workflow reads | Set up by |
+| --- | --- | --- |
+| Go | `go.mod`: the `toolchain` line, else `go` | `actions/setup-go` (our `setup-go` wrapper); `GOTOOLCHAIN=local` |
+| Node.js | `.node-version` (or `.nvmrc`, `package.json` `engines.node`) | `actions/setup-node` (our `setup-node` wrapper) |
+| Bun | `package.json` `packageManager` (`bun@x.y.z`) or `engines.bun`, or `.bun-version` | `oven-sh/setup-bun` on GitHub-hosted runners, `actions/bun-pin` on self-hosted |
+| Rust | `rust-toolchain.toml` | rustup, through `actions/setup-rust` (rustup itself from a pinned `rustup-init`) |
+| Python / uv | `required-version` in `uv.toml` or `pyproject.toml`; `.python-version` | `astral-sh/setup-uv` (our `setup-uv` wrapper) |
+
+CLI tools are pinned in the workflow that installs them, with a SHA-256 per architecture (Renovate
+bumps the version and the digests together): actionlint, ShellCheck, Trivy, OpenGrep, osv-scanner and
+TruffleHog in `security.yml` and `verify.yml`; Go tools through `go-ci` `tools`; cargo tools through
+`rust-ci` `tools` (`taiki-e/install-action`); Python tools through `verify` `uv-tools`
+(`uv tool install name==version`).
+
+On the self-hosted runners the tool cache (`RUNNER_TOOL_CACHE`, `/opt/actions-runner/cache/toolcache`)
+persists, so a cache hit costs one to three seconds; the setup actions' own GitHub cache uploads are off
+there (the package and build caches are on the same disk). `@actions/tool-cache` removes a version's
+directory before it extracts into it, so a first install of one version by two jobs at once, or a job
+reading it meanwhile, would race. The wrappers take a per-version file lock (`actions/tool-lock`,
+`flock`) around the install only; a hit skips the lock. On GitHub-hosted runners the setup actions behave
+as usual (their own cache, no lock). `actions/install-tool` is the generic checksummed download into the
+same cache.
 
 ### Runner pools
 
@@ -232,7 +261,9 @@ is posted by [`pr-comments`](#pr-comments).
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `working-directory` | `.` | Bun project directory |
-| `bun-version-file` | `package.json` | File setup-bun reads the version from (GitHub-hosted runners only) |
+| `bun-version-file` | `package.json` | File the Bun version is read from (`setup-bun` on GitHub-hosted runners, `actions/bun-pin` on self-hosted) |
+| `node-version-file` | `.node-version` | File the Node.js version is read from, relative to `working-directory`; the runners have no Node.js |
+| `node-version` | `lts/*` | Node.js version when `node-version-file` is missing (with a warning to pin it) |
 | `registries` | empty | setup-bun `registries`, e.g. `@ecleangg:https://npm.pkg.github.com/\|$NODE_AUTH_TOKEN` (the workflow token) |
 | `forgejo-npm` | `false` | Read `@ecleangg` packages from our Forgejo registry: `NODE_AUTH_TOKEN` becomes the read-only token in OpenBao (`kv/ci/npm-read/forgejo-registry`, through the `ci-npm-read` role), so pull requests can install them too. Set `registries` to `@ecleangg:https://git.eclean.gg/api/packages/ecleangg/npm/\|$NODE_AUTH_TOKEN`. The caller's job needs `id-token: write` (every `bun-ci` job asks for it) |
 | `install` | `bun install --frozen-lockfile` | Install command |
@@ -301,7 +332,8 @@ must grant it). The coverage comment is posted by [`pr-comments`](#pr-comments).
 | `coverage-name` | repository name | Name of the coverage comment and baseline artifact |
 | `audit` | empty | e.g. `cargo deny check advisories`; every non-draft event |
 | `cache-target` | `true` | Keep `target/` between runs |
-| `bun-version-file` | empty | Pins the Bun the `setup` uses (`packageManager`/`engines.bun` in a package.json, or `.bun-version`), via `actions/bun-pin` |
+| `bun-version-file` | empty | Pins the Bun the `setup` uses (`packageManager`/`engines.bun` in a package.json, or `.bun-version`), via `actions/bun-pin`; empty: no Bun |
+| `node-version-file` | empty | Pins the Node.js the `setup` uses (`.node-version`, `.nvmrc`); empty: no Node.js |
 | `cache-key` | empty | Extra part of the `target` and result keys, for jobs that differ only in their commands |
 | `reuse-results` | `true` | Skip the checks when this job variant already passed on the same tree |
 | `timeout-minutes` | `45` | Job limit |
@@ -327,8 +359,7 @@ jobs:
 #### go-ci
 
 `go-ci.yml`: Go module. gofmt on changed files, vet, lint and tests on the affected packages, extra
-checks, audit, and the `CI` job. Go comes from the runner (`GOTOOLCHAIN=auto` fetches the `go.mod`
-version). Permissions: `contents: read`.
+checks, audit, and the `CI` job. Go is the version `go.mod` pins, from the `setup-go` action. Permissions: `contents: read`.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -373,6 +404,9 @@ Permissions: `contents: read`.
 | `env` | empty | `NAME=value` lines (no secrets) |
 | `filters` | `code: * !LICENSE* !.github/ISSUE_TEMPLATE/*` | `actions/changed-files` filters; the command runs only when `code` matches |
 | `full-patterns` | empty | Extra globs that make a pull request check everything |
+| `toolchains` | detected | `go`, `rust`, `bun`, `node`, `uv` to set up; empty: those whose pin files exist |
+| `uv-tools` | empty | `uv tool install` arguments, one tool per line, pinned (`ansible-lint==26.11.0 --with-executables-from ansible-core`) |
+| `shellcheck` | `false` | Put the pinned ShellCheck on PATH |
 | `cache-paths` | empty | Workspace paths kept between runs |
 | `cache-key` | `**/*.lock` | `hashFiles` pattern keying `cache-paths` |
 | `reuse-results` | `true` | Skip the checks when the job already passed on the same tree ([Test results](#test-results)) |
@@ -721,6 +755,28 @@ jobs:
 ### Composite actions
 
 `uses: ecleangg/.github/.github/actions/<name>@<sha> # <ref>`.
+
+#### actions/setup-go, setup-node, setup-rust, setup-uv
+
+Set up one toolchain from the repository's pin (see [Toolchains and tools](#toolchains-and-tools)):
+`setup-go` (`go-version-file`, default `go.mod`), `setup-node` (`node-version-file`, default
+`.node-version`; `fallback-version` when the file is missing; `version` for an exact version, used for
+the shared workflows' own helper scripts), `setup-rust` (`working-directory` of `rust-toolchain.toml`;
+`fallback-toolchain`; bootstraps rustup from `rustup-version`), `setup-uv` (`version`,
+`working-directory`). On self-hosted runners each install runs under `actions/tool-lock`.
+
+#### actions/install-tool
+
+A pinned release binary, checksum-verified, in the runner's tool cache and on `PATH`. Inputs: `name`,
+`version`, `url-amd64`, `sha256-amd64`, `url-arm64`, `sha256-arm64`, `binary` (path inside the archive),
+`archive` (`tar.gz`, `tar.xz`, `zip`, `none`). A hit costs about a second.
+
+#### actions/tool-lock
+
+`mode: acquire|release` with a `name` (one lock per tool version): a `flock` held by a background
+process, for installs into the shared tool cache (`done-marker`: a path that exists once the install is
+complete, which skips the lock). Does nothing on GitHub-hosted runners. The setup actions use its script
+directly; use the action in a workflow around any other install into the tool cache.
 
 #### actions/changed-files
 

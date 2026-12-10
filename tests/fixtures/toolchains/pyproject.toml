@@ -1,0 +1,6 @@
+[project]
+name = "toolchains"
+version = "0.0.0"
+
+[tool.uv]
+required-version = ">=0.9"

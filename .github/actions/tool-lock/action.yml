@@ -1,0 +1,46 @@
+name: Tool lock
+description: >-
+  Serializes first-time installs into the self-hosted runner's shared tool cache. @actions/tool-cache
+  (setup-go, setup-node, setup-uv, ...) removes a version's directory before it extracts into it, so
+  two jobs installing the same version at once, or one job reading it meanwhile, race. `acquire`
+  takes a per-name file lock (flock) held by a small background process; `release` frees it. A job
+  that skips `release` frees it when the runner kills the holder at the end of the job, a crashed
+  one at once. Elsewhere (GitHub-hosted runners, no RUNNER_TOOL_CACHE) it does nothing. Hold it only
+  around the install: a hit needs no lock (see `done-marker`).
+inputs:
+  mode:
+    description: "acquire or release"
+    required: true
+  name:
+    description: "Lock name, e.g. go-1.25.4; one lock per tool version"
+    required: true
+  done-marker:
+    description: "acquire only: a path (glob) that exists once the install is complete; when it exists no lock is taken"
+    required: false
+    default: ""
+  wait-minutes:
+    description: "acquire only: how long to queue before proceeding without the lock"
+    required: false
+    default: "10"
+outputs:
+  held:
+    description: "true when the lock is held"
+    value: ${{ steps.acquire.outputs.held }}
+runs:
+  using: composite
+  steps:
+    - name: Take the lock
+      id: acquire
+      if: inputs.mode == 'acquire' && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: ${{ inputs.name }}
+        DONE_MARKER: ${{ inputs.done-marker }}
+        WAIT_MIN: ${{ inputs.wait-minutes }}
+      run: bash "$GITHUB_ACTION_PATH/lock.sh" acquire
+    - name: Release the lock
+      if: inputs.mode == 'release' && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: ${{ inputs.name }}
+      run: bash "$GITHUB_ACTION_PATH/lock.sh" release

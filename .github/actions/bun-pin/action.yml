@@ -1,8 +1,8 @@
 name: Bun pin
 description: >-
-  Puts the Bun version a project pins on PATH on the self-hosted Linux runners, which have a Bun
-  installed: the exact release is downloaded once (checksum-verified) into the shared Bun directory
-  when it differs from the runner's. The pin is package.json's `packageManager` (bun@x.y.z) or
+  Puts the Bun version a project pins on PATH on the self-hosted Linux runners, which have no Bun of
+  their own: the exact release is downloaded once (checksum-verified, under a file lock, published
+  by atomic rename) into the persistent Bun directory, so a hit costs about a second. The pin is package.json's `packageManager` (bun@x.y.z) or
   `engines.bun`, or a plain version file (.bun-version). Elsewhere it does nothing (GitHub-hosted
   runners use oven-sh/setup-bun). See docs/ci-standard.md.
 inputs:
@@ -24,10 +24,12 @@ runs:
           *) want="$(tr -d ' v\r\n' < "$VERSION_FILE" 2> /dev/null || true)" ;;
         esac
         have="$(bun --version 2> /dev/null || true)"
-        if ! [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ "$want" = "$have" ]; then
-          echo "Bun ${have:-missing}${want:+ (pin: $want)}"
+        if ! [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          [ -n "$have" ] || { echo "::error title=Bun not pinned::$VERSION_FILE names no exact Bun version (packageManager bun@x.y.z, engines.bun or .bun-version) and the runner has no Bun."; exit 1; }
+          echo "Bun $have (no pin in $VERSION_FILE)"
           exit 0
         fi
+        if [ "$want" = "$have" ]; then echo "Bun $have"; exit 0; fi
         case "$(uname -m)" in x86_64) arch=x64 ;; aarch64 | arm64) arch=aarch64 ;; *) arch="$(uname -m)" ;; esac
         root="${BUN_INSTALL:-$HOME/.bun}/versions"
         dir="$root/$want"
