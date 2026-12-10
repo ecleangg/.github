@@ -10,7 +10,11 @@
 # form of "what is scanned is what is published". If scan or smoke fails, the untagged digest stays in the
 # registry for package-prune; nothing is tagged or signed.
 #
-# Callers publish on release tags (`push: tags: ['v*']`) or on workflow_dispatch, and grant the job
+# Version tags (X.Y.Z, X.Y, latest) come only from a GitHub release; every other merge to the default
+# branch gets commit tags. A release made with the workflow token starts no workflow, so a caller runs
+# version.yml first in its main-push workflow and calls this with `tags-mode` `release` and the
+# `version` output when `released` is true, `commit` otherwise (a v* tag push, `auto`, still works).
+# Pull requests publish nothing. Callers grant the job
 #   contents: read     the checkout
 #   packages: write    the push to ghcr.io (the Forgejo login comes from OpenBao)
 #   id-token: write    cosign's keyless signature, and the OpenBao login (Forgejo registry, `forgejo-npm`)
@@ -71,15 +75,18 @@ on:
         description: "Commit, branch or tag to build; default the triggering commit. A workflow_run caller passes github.event.workflow_run.head_sha"
         type: string
         default: ""
-      tags:
-        description: "docker/metadata-action tags. The default adds 1.2.3, 1.2, 1 and latest on a v* tag event (no bare 0 for 0.x), the branch name on a branch run and sha-<short>"
+      tags-mode:
+        description: "Which tags a run gets (the default `tags` of each): `commit` is sha-<short> and the branch name (a moving `main`), for a merge that is not a release; `release` is the version tags (X.Y.Z, X.Y, X, latest, plus sha-<short>) and needs `version`, for a run after a GitHub release; `auto` follows the event: a v* tag push gets the version tags, a branch run the branch name and sha-<short>. Version tags come only from a release: see docs/ci-standard.md, Versioning and pinning"
         type: string
-        default: |
-          type=ref,event=branch
-          type=semver,pattern={{version}}
-          type=semver,pattern={{major}}.{{minor}}
-          type=semver,pattern={{major}}
-          type=sha,format=short
+        default: auto
+      version:
+        description: "Version for `tags-mode: release` without a prefix, usually the `version` output of version.yml"
+        type: string
+        default: ""
+      tags:
+        description: "docker/metadata-action rules replacing the defaults of `tags-mode`; `type=raw,value=...` for explicit tags (an image whose versions are not semver passes its own). A bare `0` is never tagged for a 0.x version"
+        type: string
+        default: ""
       sha-tag-long:
         description: "Also tag sha-<40-character commit>, for the same commit as the short sha tag"
         type: boolean
@@ -184,6 +191,8 @@ jobs:
           REPRODUCIBLE: ${{ inputs.reproducible }}
           EPOCH: ${{ inputs.source-date-epoch }}
           RULES: ${{ inputs.tags }}
+          MODE: ${{ inputs.tags-mode }}
+          VERSION: ${{ inputs.version }}
           LONG_SHA: ${{ inputs.sha-tag-long }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -195,6 +204,17 @@ jobs:
             LABELS="${LABELS:+$LABELS$'\n'}org.opencontainers.image.created=$created"
             echo "rewrite=,rewrite-timestamp=true" >> "$GITHUB_OUTPUT"
           fi
+          if [ -z "$RULES" ]; then
+            case "$MODE" in
+              auto) RULES=$'type=ref,event=branch\ntype=semver,pattern={{version}}\ntype=semver,pattern={{major}}.{{minor}}\ntype=semver,pattern={{major}}\ntype=sha,format=short' ;;
+              commit) RULES=$'type=ref,event=branch\ntype=sha,format=short' ;;
+              release)
+                if [ -z "$VERSION" ]; then echo "::error::tags-mode release needs the version input"; exit 1; fi
+                RULES="type=semver,pattern={{version}},value=$VERSION"$'\n'"type=semver,pattern={{major}}.{{minor}},value=$VERSION"$'\n'"type=semver,pattern={{major}},value=$VERSION"$'\ntype=raw,value=latest\ntype=sha,format=short' ;;
+              *) echo "::error::tags-mode must be auto, commit or release, not '$MODE'"; exit 1 ;;
+            esac
+          fi
+          if [ "$MODE" = commit ] && [ "$GITHUB_REF_TYPE" = tag ]; then echo "::error::tags-mode commit on a tag; a tag is a release"; exit 1; fi
           if [ "$LONG_SHA" = true ]; then RULES="${RULES:+$RULES$'\n'}type=sha,format=long"; fi
           {
             echo "build-args<<ECLEAN_EOF"; echo "$BUILD_ARGS"; echo "ECLEAN_EOF"
@@ -304,8 +324,9 @@ jobs:
           IMAGE: ${{ steps.name.outputs.image }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          VERSION: ${{ inputs.version }}
         run: |
-          if [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" == v0.* ]]; then
+          if { [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" == v0.* ]]; } || [[ "$VERSION" == 0.* ]]; then
             TAGS="$(grep -vxF "$IMAGE:0" <<< "$TAGS" || true)"
           fi
           if [ -z "$TAGS" ]; then echo "::error::No tags: the tag rules gave none for this event"; exit 1; fi
