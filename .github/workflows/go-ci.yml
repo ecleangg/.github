@@ -184,7 +184,9 @@ jobs:
               go install "$tool"
             done <<< "$TOOLS"
           fi
-          echo "$GOBIN" >> "$GITHUB_PATH"
+      - name: Add Go tools to PATH
+        if: steps.tools.outcome == 'success'
+        run: echo "$RUNNER_TEMP/gobin" >> "$GITHUB_PATH"
       - name: Save Go tools
         if: ${{ steps.tools.outcome == 'success' && steps.tools-cache.outputs.cache-hit != 'true' }}
         uses: $/.github/actions/local-cache/save
