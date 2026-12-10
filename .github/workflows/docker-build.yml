@@ -11,7 +11,7 @@ on:
   workflow_call:
     inputs:
       runs-on:
-        description: 'Runner label, or a JSON array of labels. Empty: the self-hosted Linux pool; with the variable CI_RUNNER_POOLS on, also its `heavy` label; needs Docker'
+        description: 'Runner label, or a JSON array of labels. Empty: `ubuntu-24.04` in a public repository, else the self-hosted Linux pool; with the variable CI_RUNNER_POOLS on, also its `heavy` label; needs Docker'
         type: string
         default: ''
       name:
@@ -69,7 +69,7 @@ jobs:
   build:
     name: Build ${{ inputs.name }}
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (toJSON(github.event.repository.private) == 'false' && 'ubuntu-24.04' || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]'))) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read

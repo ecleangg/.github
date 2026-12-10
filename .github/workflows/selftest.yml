@@ -179,9 +179,7 @@ jobs:
     name: PR gate
     permissions:
       contents: read
-    uses: ./.github/workflows/pr-gate.yml
-    with:
-      runs-on: ubuntu-slim
+    uses: ./.github/workflows/pr-gate.yml # No runs-on: a public repository must resolve to ubuntu-slim by itself
 
   assert-gate:
     name: PR gate outputs
