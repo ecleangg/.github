@@ -229,15 +229,16 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
 
 ## Callers
 
-- Every `uses:` is pinned to a full commit SHA with a trailing ref comment:
-  `uses: ecleangg/.github/.github/workflows/bun-ci.yml@<sha> # main`. Org policy rejects anything else.
-- During a rollout branch, callers pin the branch SHA and comment the branch name
-  (`# ci/self-hosted-overhaul`). After the branch merges they are re-pinned to `main`.
+- Every `uses:` is pinned to a full commit SHA with the release as its comment:
+  `uses: ecleangg/.github/.github/workflows/bun-ci.yml@<sha> # vX.Y.Z`, where `<sha>` is the commit of
+  that release. Org policy rejects anything else. See [Versioning and pinning](#versioning-and-pinning).
 - Callers grant each job at least `contents: read`; the catalogue lists what more a workflow needs. A
   caller job cannot grant more than the caller workflow's own `permissions`.
 - Workflow templates for new repos are in [`workflow-templates/`](../workflow-templates).
 - Inside this repository the workflows reference their own actions as `$/.github/actions/<name>`
-  (self-repository `uses`); callers always use the full `ecleangg/.github/.github/actions/<name>@<sha>`.
+  (self-repository `uses`, which resolves to this repository at the commit that is running, also when a
+  caller in another repository called the workflow); callers always use the full
+  `ecleangg/.github/.github/actions/<name>@<sha>`. A workflow here never pins this repository by SHA.
 - The workflows use current GitHub Actions syntax: YAML anchors, `case()`, `parallel:` steps,
   `concurrency.queue: max`, job `cache-mode`, `$/` paths. actionlint 1.7.12 does not know some of these
   keys; `config/actionlint.yaml` ignores exactly those messages and nothing else (see [Central config](#central-config)).
@@ -662,12 +663,14 @@ jobs:
 `.github/labeler.yml`), for private repos without rulesets. No
 checkout and no third-party actions besides the labeler. Runs on drafts. Call it on `pull_request` with
 types `opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled`. Permissions:
-`contents: read`, `pull-requests: write`.
+`contents: read`, `pull-requests: write` (the title job reads the changed files with `pull-requests: read`).
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `types` | empty: `config/pr-title-types.txt` | Allowed Conventional Commits types; set it only to narrow or replace the org-wide list |
 | `require-lowercase` | `true` | Subject starts with a lowercase letter |
+| `product-paths` | empty | Globs (`**`, leading `!` excludes) of the files that are the repository's product; a pull request changing one needs a type from `product-types` |
+| `product-types` | `feat,fix` | Types allowed when `product-paths` match (`!` is fine) |
 | `labeler` | `true` | Run `actions/labeler` when `.github/labeler.yml` exists |
 
 ```yaml
@@ -678,6 +681,81 @@ jobs:
       pull-requests: write
     uses: ecleangg/.github/.github/workflows/pr-hygiene.yml@<sha> # <ref>
 ```
+
+#### version
+
+`version.yml`: versions a repository from its pull requests with GitHub's tags and releases only: the
+workflow token, no GitHub App, no secrets store. See [Versioning and pinning](#versioning-and-pinning)
+for the model. Call it on `pull_request` (types `opened, edited, synchronize, reopened,
+ready_for_review, closed`) and on `push` to the default branch, from one job. Permissions:
+`contents: write`, `pull-requests: read`. Public repositories run it on `ubuntu-slim`, private ones on
+the self-hosted pool (the job needs only `bash` and `gh`); fork pull requests
+are skipped.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `tag-prefix` | `v` | Tag prefix; several products in one repo use one caller each with `app-v`, `lib-v` |
+| `initial-version` | `1.0.0` | First release, when no tag with the prefix exists |
+| `minor-types` | `feat` | Types that bump the minor version |
+| `patch-types` | `fix,perf,revert` | Types that bump the patch version |
+| `draft` | `false` | Create the release as a draft and leave it one, for a caller that attaches assets first (below); `false` publishes at once |
+| `version` | empty | An explicit version for a product whose version is declared in a file (an image's `image.yml`, `1.2.3-r2`): no bump is computed, the tag is `tag-prefix` plus the version (`<name>/v`), nothing is released when the tag exists, the notes are the merged pull request's, and it is not marked latest. One caller per product |
+
+Outputs: `released` (`true` when this run published, or the commit was already released), `version`
+(without the prefix; on a pull request the preview), `tag`, `bump` (`major`, `minor`, `patch`,
+`none`), `previous-tag`, `release-id` and `draft` (`true` while the release is a draft).
+
+```yaml
+jobs:
+  version:
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ecleangg/.github/.github/workflows/version.yml@<sha> # <ref>
+  publish:
+    needs: version
+    if: github.event_name == 'push' && needs.version.outputs.released == 'true'
+    # build and publish ${{ needs.version.outputs.version }}
+```
+
+#### version-publish
+
+`version-publish.yml`: publishes the draft release `version` made with `draft: true`. Inputs: `release-id`
+(required, the `release-id` output), `latest` (default `true`; `false` for a per-product tag prefix),
+`runs-on`. Permissions: `contents: write`.
+
+Immutable releases take no asset after they are published, so a caller that has assets (an SBOM, an
+installer, checksums) goes draft, attach, publish:
+
+```yaml
+jobs:
+  version:
+    permissions: { contents: write, pull-requests: read }
+    uses: ecleangg/.github/.github/workflows/version.yml@<sha> # <ref>
+    with:
+      draft: true
+  build:
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    permissions: { contents: write }
+    runs-on: ubuntu-slim
+    steps:
+      # ... build, then attach to the draft (the tag exists already):
+      - run: gh release upload "$TAG" dist/* --clobber
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.version.outputs.tag }}" }
+  publish-release:
+    needs: [version, build] # every job that must succeed first
+    if: ${{ !cancelled() && needs.version.outputs.draft == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    permissions: { contents: write }
+    uses: ecleangg/.github/.github/workflows/version-publish.yml@<sha> # <ref>
+    with:
+      release-id: ${{ needs.version.outputs.release-id }}
+```
+
+`version` makes the tag first and the release as a draft; if any job fails the draft stays, nothing is
+published and the tag stays where it was made, so a rerun of the run finds both and goes on (a rerun
+never makes a second tag or release). Image and npm version tags can use the tag from the start.
+A caller without assets leaves `draft` off and `version` publishes at once.
 
 #### repo-health
 
@@ -1117,14 +1195,85 @@ Every suppression says why. A suppression without a reason is a finding in revie
 Pull requests are compared with their base, so an old finding never blocks an unrelated change. To see
 the whole backlog, run the workflow by hand or wait for the `schedule` run.
 
+## Versioning and pinning
+
+`ecleangg/.github` and `ecleangg/.github-private` publish semver releases, `vX.Y.Z`, through the reusable
+[`version`](#version) workflow, and callers pin the release commit (`@<sha> # vX.Y.Z`). Nothing pins
+`main` and there is no moving `v1` tag. Any repository can use `version.yml` for its own releases.
+
+How a release happens (GitHub only: the workflow token with `contents: write`, GitHub releases, tags and
+immutable releases; no GitHub App, no OpenBao):
+
+1. The pull request is the release gate. Its Conventional Commits title sets the bump: `!` after the
+   type or a `BREAKING CHANGE:` footer in the body is major, `feat` minor, `fix`, `perf` and `revert`
+   patch, anything else releases nothing.
+2. While it is open, the workflow keeps one draft release, `Preview: PR #<n>`, for the version the pull
+   request would produce, and deletes it when the title releases nothing or the pull request closes. It
+   is a preview: concurrent pull requests may show the same number.
+3. On merge to the default branch the workflow computes the version again from the latest tag and the
+   squash commit's message (title and body), creates the tag on that commit and publishes the release
+   with generated notes. Pushes are processed one at a time, so concurrent merges get consecutive
+   versions. Nothing stays a draft.
+4. A tag or release made with the workflow token starts no other workflow. A caller that publishes
+   something chains it in the same run on the outputs `released`, `version` and `tag`.
+5. Releases are immutable (repository setting, enforced by the org): the tag, its commit and its
+   assets can never move or be deleted, so a pin on a release commit is stable.
+
+Version tags come only from a release. A merge to the default branch that is not a release publishes
+commit tags only: images get `sha-<short>` and a moving `main`; npm and cargo packages get nothing
+(a repo that already relies on main builds may publish a prerelease `0.0.0-sha.<short>`, nobody
+else). `X.Y.Z`, `X.Y` and `latest` on an image, and the npm or cargo version, come from the release
+only; pull requests publish nothing. Because a release made with the workflow token starts no workflow,
+each repo's push-to-main workflow runs `version` first and its publish jobs `need` it:
+`released == 'true'` publishes with `version` and `tag`, anything else takes the commit-tag path
+(see [`image-publish`](#image-publish), `tags-mode`, and `publish-npm`'s `version` in
+`ecleangg/.github-private`). Files that carry a version are stamped from the release version at
+build time rather than committed with it.
+
+For several products in one repository (`oci-optimized` images), each product gets its own caller of
+`version` with `tag-prefix: <name>/v` and `version:` read from its file: one release per product
+changed by a merge, tag `<name>/v<version>-r<revision>`, notes from the pull request; a changed image
+whose version and revision did not move makes no release and publishes `sha-` tags only.
+
+The product rules for `ecleangg/.github` and `ecleangg/.github-private`: their reusable workflows and
+actions are the product. Any change to one uses `fix:` or `feat:`, and a change callers can see break
+(an input renamed, removed or newly required, an output, a permission, a default that changes
+behaviour) uses `!`. `ci:`, `docs:`, `chore:` and the rest are only for what touches no product file:
+the repository's own CI (the self-test, the release and hygiene callers), docs, templates. Each repo's
+`hygiene.yml` enforces it with `pr-hygiene`'s `product-paths`, so a pull request that changes a product
+file with another type fails the title check. Renovate commits there are `fix(deps)` for the same
+reason, so each merged dependency update is a patch release.
+
+Renovate (the Mend app, org preset `github>ecleangg/.github`, `default.json`) opens one pull request
+per repository named `ecleangg workflows` that moves every `ecleangg/.github` and
+`ecleangg/.github-private` pin to the newest release, at any time and without the weekly schedule
+or the 3 day release age, and merges it when the checks pass (platform automerge). A major release
+is not merged by itself. The `# vX.Y.Z` comment is what Renovate reads: a `# main` comment is never
+updated, so a pin with one is wrong.
+
+- Templates in `workflow-templates/` are copied into callers, so they carry release pins too and
+  Renovate updates them in this repository.
+- Inside this repository nothing pins this repository: its workflows use `$/.github/...`. A reusable
+  workflow cannot use `./` for its own actions, because there it is the caller's checkout.
+- `.github-private` may call `.github` releases; `.github` never uses `.github-private` (only the
+  templates name its release workflows, and a template is a caller).
+- Versions in files (`Cargo.toml`, `package.json`, `tauri.conf.json`): prefer deriving the version
+  from the tag at build time (`needs.version.outputs.version`, stamped by the build step: `npm version
+  --no-git-tag-version`, `cargo set-version`, a Tauri config override) and keep the committed value a
+  placeholder. If a repo must keep the real version committed, the pull request carries the bump and a
+  check compares the files with the preview version.
+- Moving every pin by hand, for the first move off `# main` or when Renovate is behind:
+  `scripts/repin-release.sh v1.0.0 v1.0.0 ../repo-a ../repo-b`. It rewrites the pins and commits nothing.
+- Trying an unreleased change from a branch: pin the branch SHA with the branch name as the comment
+  (`# ci/my-branch`) in a draft pull request, and re-pin to a release before it merges.
+
 ## How the pins stay fresh
 
 The org Renovate preset (`github>ecleangg/.github`) enables `helpers:pinGitHubActionDigests`, so
-Renovate rewrites every `uses:` to a full SHA with a ref comment and opens PRs when a new release or
-commit appears, for the `ecleangg/.github` and `ecleangg/.github-private` reusable workflows and
-actions too (callers pin `# main`). Org policy
-rejects a workflow whose action or reusable workflow is not pinned to a full SHA, and only allows
-GitHub-owned actions, verified creators and the org allowlist.
+Renovate rewrites every other `uses:` to a full SHA with a version comment and opens PRs when a new
+release appears; the `ecleangg` pins follow the rule in [Versioning and pinning](#versioning-and-pinning).
+Org policy rejects a workflow whose action or reusable workflow is not pinned to a full SHA, and only
+allows GitHub-owned actions, verified creators and the org allowlist.
 
 The scanner binaries inside `security.yml` and `actions/trivy-image` (actionlint, zizmor, TruffleHog,
 OSV-Scanner, Opengrep, Trivy) are downloaded from the vendor release and verified with `sha256sum -c`

@@ -1,0 +1,32 @@
+# Pull request title check for this repository. The reusable workflows and actions are the product:
+# changing one needs `fix:` or `feat:` (`!` for a break), because only those release. Its own CI
+# (this workflow's siblings, the self-test, the release caller) is not product. Public repository:
+# GitHub-hosted runner.
+name: PR hygiene
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: $/.github/workflows/pr-hygiene.yml
+    with:
+      runs-on: ubuntu-slim
+      labeler: false
+      product-paths: |
+        .github/workflows/**
+        .github/actions/**
+        !.github/workflows/selftest.yml
+        !.github/workflows/release.yml
+        !.github/workflows/hygiene.yml

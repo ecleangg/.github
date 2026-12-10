@@ -1,0 +1,19 @@
+# This repository's own versioning (the reusable version.yml): a draft release preview on each pull
+# request, and on a merge to main the tag and the published release. Its own CI, not product.
+name: Release
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review, closed]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    permissions:
+      contents: write # Tags and releases.
+      pull-requests: read
+    uses: $/.github/workflows/version.yml
