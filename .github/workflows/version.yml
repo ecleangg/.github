@@ -8,7 +8,7 @@ name: Version
 #   would produce (deleted when the title makes no release or the pull request closes). It is a
 #   preview: the final version is computed at merge time from the latest tag, so concurrent pull
 #   requests cannot claim the same number.
-# - On a push to the default branch it computes the bump from the merge commit's message, then creates
+# - On a push to the default branch (or, with `version`, a schedule or manual run there) it computes the bump from the merge commit's message, then creates
 #   the tag on that commit and publishes the release with generated notes. Nothing stays a draft.
 #   Pushes are processed one at a time. Tags and releases made with the workflow token start no other
 #   workflow, so the outputs let the caller chain its publish jobs in the same run
@@ -80,7 +80,7 @@ permissions: {}
 jobs:
   version:
     name: Version
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (github.event.repository.private && (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'light')) || fromJSON('["self-hosted","Linux","X64"]')) || 'ubuntu-slim') }}
     timeout-minutes: 10
     concurrency:
@@ -116,15 +116,18 @@ jobs:
           PATCH_TYPES: ${{ inputs.patch-types }}
           EXPLICIT: ${{ inputs.version }}
           DRAFT: ${{ inputs.draft }}
-          EVENT_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
+          EVENT_SHA: ${{ github.event_name != 'pull_request' && github.sha || '' }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
           summary() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
           in_list() { case ",${2// /}," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-          if [ "$EVENT" = push ] && [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
-            echo "Not the default branch; nothing to release."
+          # A push releases from its message. A schedule or a manual run releases only an explicit
+          # version (a catch-up for a merge whose push event never came: merges made with the workflow
+          # token start no workflow), never from a commit message it would read again and again.
+          if [ "$EVENT" != pull_request ] && { [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ] || { [ "$EVENT" != push ] && [ -z "$EXPLICIT" ]; }; }; then
+            echo "Nothing to release for this event or branch."
             out released false; out bump none; exit 0
           fi
 
