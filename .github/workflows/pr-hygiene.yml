@@ -23,6 +23,14 @@ on:
         description: "Require the subject to start with a lowercase letter"
         type: boolean
         default: true
+      product-paths:
+        description: "Newline-separated globs (`*` within a directory, `**` across them, a leading `!` excludes) of the files that are the repository's product, e.g. its reusable workflows and actions. A pull request that changes one needs a title type from `product-types`"
+        type: string
+        default: ''
+      product-types:
+        description: "Comma-separated types a pull request that changes `product-paths` may use (`!` after the type is allowed too)"
+        type: string
+        default: feat,fix
       labeler:
         description: "Run actions/labeler when the repo has .github/labeler.yml"
         type: boolean
@@ -35,7 +43,8 @@ jobs:
     name: PR title
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (toJSON(github.event.repository.private) == 'false' && 'ubuntu-slim' || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'light')) || fromJSON('["self-hosted","Linux","X64"]'))) }}
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      pull-requests: read # The changed files, for product-paths.
     steps:
       # config/ of ecleangg/.github at this workflow's own commit ($/), an action of the same
       # repository rather than a third party.
@@ -46,6 +55,8 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           TYPES: ${{ inputs.types || steps.central.outputs.pr-title-types }}
+          PRODUCT_PATHS: ${{ inputs.product-paths }}
+          PRODUCT_TYPES: ${{ inputs.product-types }}
           REQUIRE_LOWERCASE: ${{ inputs.require-lowercase }}
         with:
           script: |
@@ -67,6 +78,37 @@ jobs:
               }
               if (subject.trimEnd().endsWith('.')) {
                 problems.push('The subject must not end with a period.');
+              }
+            }
+
+            const patterns = process.env.PRODUCT_PATHS.split('\n').map((p) => p.trim()).filter(Boolean);
+            if (match && patterns.length > 0) {
+              const toRegExp = (glob) => {
+                let re = '';
+                for (let i = 0; i < glob.length; i++) {
+                  const c = glob[i];
+                  if (c === '*' && glob[i + 1] === '*') {
+                    i++;
+                    if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
+                  } else if (c === '*') re += '[^/]*';
+                  else re += c.replace(/[.+^${}()|[\]\\?]/g, '\\$&');
+                }
+                return new RegExp(`^${re}$`);
+              };
+              const include = patterns.filter((p) => !p.startsWith('!')).map(toRegExp);
+              const exclude = patterns.filter((p) => p.startsWith('!')).map((p) => toRegExp(p.slice(1)));
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                ...context.repo,
+                pull_number: context.payload.pull_request.number,
+                per_page: 100,
+              });
+              const product = files
+                .map((f) => f.filename)
+                .filter((f) => include.some((r) => r.test(f)) && !exclude.some((r) => r.test(f)));
+              const productTypes = process.env.PRODUCT_TYPES.split(',').map((t) => t.trim()).filter(Boolean);
+              if (product.length > 0 && !productTypes.includes(match[1])) {
+                const shown = product.slice(0, 5).map((f) => `\`${f}\``).join(', ');
+                problems.push(`The pull request changes the product (${shown}${product.length > 5 ? ', ...' : ''}), so the type must be one of: ${productTypes.join(', ')}. \`ci\`, \`chore\` and the rest are for changes that touch no product file.`);
               }
             }
 

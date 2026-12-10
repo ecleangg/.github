@@ -1,0 +1,192 @@
+name: Version
+
+# Reusable: versions a repository from its pull requests, with GitHub's own tags and releases only
+# (the workflow token, no GitHub App, no secrets store). The merged pull request is the release gate:
+# its Conventional Commits title sets the bump.
+#
+# - On a pull request it keeps one draft release, "Preview: PR #<n>", for the version the pull request
+#   would produce (deleted when the title makes no release or the pull request closes). It is a
+#   preview: the final version is computed at merge time from the latest tag, so concurrent pull
+#   requests cannot claim the same number.
+# - On a push to the default branch it computes the bump from the merge commit's message, then creates
+#   the tag on that commit and publishes the release with generated notes. Nothing stays a draft.
+#   Pushes are processed one at a time. Tags and releases made with the workflow token start no other
+#   workflow, so the outputs let the caller chain its publish jobs in the same run
+#   (`if: needs.version.outputs.released == 'true'`).
+#
+# Bump: `!` after the type or a `BREAKING CHANGE:` footer is major; `feat` minor; `fix`, `perf` and
+# `revert` patch; any other type releases nothing. No tag yet: `initial-version`.
+# The caller grants `contents: write` and `pull-requests: read`. Fork pull requests get a read-only
+# token and are skipped. Public repositories run on GitHub-hosted `ubuntu-slim`, private ones on the
+# self-hosted pool; `runs-on` overrides.
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: 'Runner label, or a JSON array of labels. Empty: ubuntu-slim in a public repository, the self-hosted Linux pool (plus its `light` label when the variable CI_RUNNER_POOLS is on) in a private one'
+        type: string
+        default: ''
+      tag-prefix:
+        description: "Tag prefix; one repository can version several products with prefixes like `app-v` and `lib-v` (one caller each)"
+        type: string
+        default: v
+      initial-version:
+        description: "Version of the first release, when no tag with the prefix exists"
+        type: string
+        default: 1.0.0
+      minor-types:
+        description: "Comma-separated Conventional Commits types that bump the minor version"
+        type: string
+        default: feat
+      patch-types:
+        description: "Comma-separated Conventional Commits types that bump the patch version"
+        type: string
+        default: fix,perf,revert
+    outputs:
+      released:
+        description: "true when this run published a release (or finds this commit already released)"
+        value: ${{ jobs.version.outputs.released }}
+      version:
+        description: "Version without the prefix: the released one, or on a pull request the preview; empty when the change releases nothing"
+        value: ${{ jobs.version.outputs.version }}
+      tag:
+        description: "Tag with the prefix, like version"
+        value: ${{ jobs.version.outputs.tag }}
+      bump:
+        description: "major, minor, patch or none"
+        value: ${{ jobs.version.outputs.bump }}
+      previous-tag:
+        description: "Latest tag with the prefix before this change; empty when there is none"
+        value: ${{ jobs.version.outputs.previous-tag }}
+
+permissions: {}
+
+jobs:
+  version:
+    name: Version
+    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (github.event.repository.private && (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'light')) || fromJSON('["self-hosted","Linux","X64"]')) || 'ubuntu-slim') }}
+    timeout-minutes: 10
+    concurrency:
+      group: version-${{ github.repository }}-${{ inputs.tag-prefix }}-${{ github.event_name == 'push' && 'push' || github.event.pull_request.number }}
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      released: ${{ steps.version.outputs.released }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      bump: ${{ steps.version.outputs.bump }}
+      previous-tag: ${{ steps.version.outputs.previous-tag }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
+          PREFIX: ${{ inputs.tag-prefix }}
+          INITIAL: ${{ inputs.initial-version }}
+          MINOR_TYPES: ${{ inputs.minor-types }}
+          PATCH_TYPES: ${{ inputs.patch-types }}
+        run: |
+          set -euo pipefail
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          summary() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          in_list() { case ",${2// /}," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+
+          if [ "$EVENT" = push ] && [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "Not the default branch; nothing to release."
+            out released false; out bump none; exit 0
+          fi
+
+          # Latest tag with the prefix, by semver.
+          latest="$(gh api --paginate "repos/$REPO/tags?per_page=100" --jq '.[].name' \
+            | { grep -E "^${PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" || true; } | sed "s/^${PREFIX}//" | sort -V | tail -n 1)"
+          out previous-tag "${latest:+$PREFIX$latest}"
+
+          if [ "$EVENT" = pull_request ]; then
+            title="$PR_TITLE"; body="$PR_BODY"
+          else
+            message="$(gh api "repos/$REPO/commits/$SHA" --jq .commit.message)"
+            title="$(head -n 1 <<< "$message")"; body="$(tail -n +2 <<< "$message")"
+          fi
+
+          bump=none
+          re='^([a-z]+)(\([^)]*\))?(!)?: '
+          if [[ "$title" =~ $re ]]; then
+            type="${BASH_REMATCH[1]}"
+            if [ -n "${BASH_REMATCH[3]}" ] || grep -qE '^BREAKING[ -]CHANGE: ' <<< "$body"; then bump=major
+            elif in_list "$type" "$MINOR_TYPES"; then bump=minor
+            elif in_list "$type" "$PATCH_TYPES"; then bump=patch
+            fi
+          fi
+          out bump "$bump"
+
+          version=
+          if [ "$bump" != none ]; then
+            if [ -z "$latest" ]; then version="$INITIAL"
+            else
+              IFS=. read -r major minor patch <<< "$latest"
+              case "$bump" in
+                major) version="$((major + 1)).0.0" ;;
+                minor) version="$major.$((minor + 1)).0" ;;
+                patch) version="$major.$minor.$((patch + 1))" ;;
+              esac
+            fi
+          fi
+          tag="${version:+$PREFIX$version}"
+          out version "$version"; out tag "$tag"
+
+          if [ "$EVENT" = pull_request ]; then
+            out released false
+            name="Preview: PR #$PR_NUMBER"
+            ids="$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.draft and .name == \"$name\") | .id")"
+            if [ "$PR_ACTION" = closed ] || [ -z "$tag" ]; then
+              for id in $ids; do gh api -X DELETE "repos/$REPO/releases/$id" --silent; done
+              if [ "$PR_ACTION" = closed ]; then summary "Pull request closed: preview removed."
+              else summary "No preview release: \`$title\` bumps nothing."; fi
+              exit 0
+            fi
+            prev="${latest:+$PREFIX$latest}"
+            notes="Preview of the release this pull request would publish, kept up to date by the Version workflow. The version is final only at merge: it is computed from the latest tag then.
+
+          - $title (#$PR_NUMBER), bump $bump from ${prev:-no earlier release}"
+            first=true
+            for id in $ids; do
+              if $first; then
+                gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="$tag" -f name="$name" -f body="$notes" -F draft=true --silent
+                first=false
+              else gh api -X DELETE "repos/$REPO/releases/$id" --silent; fi
+            done
+            if $first; then
+              gh api -X POST "repos/$REPO/releases" -f tag_name="$tag" -f name="$name" -f body="$notes" -F draft=true --silent
+            fi
+            summary "Preview: this pull request would release \`$tag\` ($bump)."
+            exit 0
+          fi
+
+          # Push to the default branch.
+          if [ -z "$tag" ]; then
+            echo "\`$title\` releases nothing."; summary "No release: \`$title\` bumps nothing."
+            out released false; exit 0
+          fi
+          existing="$(gh api "repos/$REPO/git/matching-refs/tags/$PREFIX" --jq ".[] | select(.object.sha == \"$SHA\") | .ref" | sed 's#^refs/tags/##' | head -n 1)"
+          if [ -n "$existing" ]; then
+            echo "$SHA is already released as $existing."
+            out released true; out tag "$existing"; out version "${existing#"$PREFIX"}"
+            summary "Already released as \`$existing\`."
+            exit 0
+          fi
+          args=(--target "$SHA" --title "$tag" --generate-notes --latest)
+          [ -z "$latest" ] || args+=(--notes-start-tag "$PREFIX$latest")
+          gh release create "$tag" "${args[@]}"
+          out released true
+          summary "Released \`$tag\` ($bump) from \`$title\`."

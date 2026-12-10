@@ -97,6 +97,18 @@
       "platformAutomerge": true
     },
     {
+      "description": "In the two repos whose product is workflows and actions, an update inside them is a fix: only fix and feat release (see docs/ci-standard.md, Versioning and pinning)",
+      "matchRepositories": [
+        "ecleangg/.github",
+        "ecleangg/.github-private"
+      ],
+      "matchFileNames": [
+        ".github/workflows/**",
+        ".github/actions/**"
+      ],
+      "semanticCommitType": "fix"
+    },
+    {
       "description": "A major release of the shared workflows can rename or drop inputs: review it",
       "matchManagers": [
         "github-actions"

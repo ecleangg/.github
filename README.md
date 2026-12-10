@@ -22,7 +22,8 @@ full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 | [`pr-gate.yml`](docs/ci-standard.md#pr-gate) | Draft and changed-files gate for repos with several CI jobs |
 | [`security.yml`](docs/ci-standard.md#security) | Secret scan, workflow lint, OSV, Opengrep, Trivy configuration scan |
 | [`trivy-image-scheduled.yml`](docs/ci-standard.md#trivy-image-scheduled) | Scheduled scan of a published image |
-| [`pr-hygiene.yml`](docs/ci-standard.md#pr-hygiene) | Conventional Commits title (release-please reads these), labels |
+| [`pr-hygiene.yml`](docs/ci-standard.md#pr-hygiene) | Conventional Commits title (it sets the release bump; product files need `fix`/`feat`), labels |
+| [`version.yml`](docs/ci-standard.md#version) | Versioning from pull requests: draft preview on the PR, tag and published release on merge ([how](docs/ci-standard.md#versioning-and-pinning)) |
 | [`repo-health.yml`](docs/ci-standard.md#repo-health) | Weekly housekeeping: standard files, stale items, old run logs, artifacts and caches |
 | [`package-prune.yml`](docs/ci-standard.md#package-prune) | Daily and after-publish prune of container and npm package versions: keeps the latest and everything pinned |
 
@@ -46,5 +47,4 @@ full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 | [`rulesets/`](rulesets) | Org rulesets, applied with `scripts/apply-rulesets.sh` |
 | [`scripts/`](scripts) | Hook installer, commit signing setup, ruleset, environment and repo sync scripts |
 | `renovate.json`, `default.json` | The org Renovate preset (`github>ecleangg/.github`) |
-| `release-please-config.json` | Versioned releases (`vX.Y.Z`) of this repo, see [Versioning and pinning](docs/ci-standard.md#versioning-and-pinning) |
 | `settings.yml` | Repo settings |
