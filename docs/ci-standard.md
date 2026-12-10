@@ -698,6 +698,7 @@ are skipped.
 | `initial-version` | `1.0.0` | First release, when no tag with the prefix exists |
 | `minor-types` | `feat` | Types that bump the minor version |
 | `patch-types` | `fix,perf,revert` | Types that bump the patch version |
+| `version` | empty | An explicit version for a product whose version is declared in a file (an image's `image.yml`, `1.2.3-r2`): no bump is computed, the tag is `tag-prefix` plus the version (`<name>/v`), nothing is released when the tag exists, the notes are the merged pull request's, and it is not marked latest. One caller per product |
 
 Outputs: `released` (`true` when this run published, or the commit was already released), `version`
 (without the prefix; on a pull request the preview), `tag`, `bump` (`major`, `minor`, `patch`,
@@ -1177,6 +1178,22 @@ immutable releases; no GitHub App, no OpenBao):
    something chains it in the same run on the outputs `released`, `version` and `tag`.
 5. Releases are immutable (repository setting, enforced by the org): the tag, its commit and its
    assets can never move or be deleted, so a pin on a release commit is stable.
+
+Version tags come only from a release. A merge to the default branch that is not a release publishes
+commit tags only: images get `sha-<short>` and a moving `main`; npm and cargo packages get nothing
+(a repo that already relies on main builds may publish a prerelease `0.0.0-sha.<short>`, nobody
+else). `X.Y.Z`, `X.Y` and `latest` on an image, and the npm or cargo version, come from the release
+only; pull requests publish nothing. Because a release made with the workflow token starts no workflow,
+each repo's push-to-main workflow runs `version` first and its publish jobs `need` it:
+`released == 'true'` publishes with `version` and `tag`, anything else takes the commit-tag path
+(see [`image-publish`](#image-publish), `tags-mode`, and `publish-npm`'s `version` in
+`ecleangg/.github-private`). Files that carry a version are stamped from the release version at
+build time rather than committed with it.
+
+For several products in one repository (`oci-optimized` images), each product gets its own caller of
+`version` with `tag-prefix: <name>/v` and `version:` read from its file: one release per product
+changed by a merge, tag `<name>/v<version>-r<revision>`, notes from the pull request; a changed image
+whose version and revision did not move makes no release and publishes `sha-` tags only.
 
 The product rules for `ecleangg/.github` and `ecleangg/.github-private`: their reusable workflows and
 actions are the product. Any change to one uses `fix:` or `feat:`, and a change callers can see break

@@ -14,6 +14,8 @@ name: Version
 #   workflow, so the outputs let the caller chain its publish jobs in the same run
 #   (`if: needs.version.outputs.released == 'true'`).
 #
+# With the `version` input the bump rules are skipped: the caller says the version (an image's
+# image.yml) and a release happens only when that tag does not exist yet.
 # Bump: `!` after the type or a `BREAKING CHANGE:` footer is major; `feat` minor; `fix`, `perf` and
 # `revert` patch; any other type releases nothing. No tag yet: `initial-version`.
 # The caller grants `contents: write` and `pull-requests: read`. Fork pull requests get a read-only
@@ -42,6 +44,10 @@ on:
         description: "Comma-separated Conventional Commits types that bump the patch version"
         type: string
         default: fix,perf,revert
+      version:
+        description: "Explicit version (no prefix) for a product whose version is declared elsewhere, such as an image's image.yml (`1.2.3-r2`): no bump is computed, the tag is `tag-prefix` plus this version, and nothing is released when that tag exists already. The release notes are the merged pull request's title and body, and it is not marked latest. One caller per product, with its own `tag-prefix` (`<name>/v`)"
+        type: string
+        default: ""
     outputs:
       released:
         description: "true when this run published a release (or finds this commit already released)"
@@ -96,6 +102,7 @@ jobs:
           INITIAL: ${{ inputs.initial-version }}
           MINOR_TYPES: ${{ inputs.minor-types }}
           PATCH_TYPES: ${{ inputs.patch-types }}
+          EXPLICIT: ${{ inputs.version }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
@@ -109,7 +116,7 @@ jobs:
 
           # Latest tag with the prefix, by semver.
           latest="$(gh api --paginate "repos/$REPO/tags?per_page=100" --jq '.[].name' \
-            | { grep -E "^${PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" || true; } | sed "s/^${PREFIX}//" | sort -V | tail -n 1)"
+            | { grep -E "^${PREFIX}[0-9]+\.[0-9]+\.[0-9]+$" || true; } | sed "s|^${PREFIX}||" | sort -V | tail -n 1)"
           out previous-tag "${latest:+$PREFIX$latest}"
 
           if [ "$EVENT" = pull_request ]; then
@@ -120,8 +127,13 @@ jobs:
           fi
 
           bump="none"
+          if [ -n "$EXPLICIT" ]; then
+            bump=explicit
+            if gh api "repos/$REPO/git/ref/tags/$PREFIX$EXPLICIT" --silent 2> /dev/null; then bump=none; fi
+          fi
           re='^([a-z]+)(\([^)]*\))?(!)?: '
-          if [[ "$title" =~ $re ]]; then
+          if [ -n "$EXPLICIT" ]; then :
+          elif [[ "$title" =~ $re ]]; then
             type="${BASH_REMATCH[1]}"
             if [ -n "${BASH_REMATCH[3]}" ] || grep -qE '^BREAKING[ -]CHANGE: ' <<< "$body"; then bump="major"
             elif in_list "$type" "$MINOR_TYPES"; then bump="minor"
@@ -131,7 +143,8 @@ jobs:
           out bump "$bump"
 
           version=
-          if [ "$bump" != none ]; then
+          if [ "$bump" = explicit ]; then version="$EXPLICIT"
+          elif [ "$bump" != none ]; then
             if [ -z "$latest" ]; then version="$INITIAL"
             else
               IFS=. read -r major minor patch <<< "$latest"
@@ -185,8 +198,13 @@ jobs:
             summary "Already released as \`$existing\`."
             exit 0
           fi
-          args=(--target "$SHA" --title "$tag" --generate-notes --latest)
-          [ -z "$latest" ] || args+=(--notes-start-tag "$PREFIX$latest")
+          if [ -n "$EXPLICIT" ]; then
+            pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0] | select(. != null) | "\(.title) (#\(.number))\n\n\(.body // "")"' || true)"
+            args=(--target "$SHA" --title "$tag" --notes "${pr:-$message}" --latest=false)
+          else
+            args=(--target "$SHA" --title "$tag" --generate-notes --latest)
+            [ -z "$latest" ] || args+=(--notes-start-tag "$PREFIX$latest")
+          fi
           gh release create "$tag" "${args[@]}"
           out released true
           summary "Released \`$tag\` ($bump) from \`$title\`."
