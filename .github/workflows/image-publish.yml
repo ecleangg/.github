@@ -397,13 +397,13 @@ jobs:
           args=()
           while IFS= read -r t; do [ -n "$t" ] && args+=(--tag "$t"); done <<< "$TAGS"
           docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+          # A tag names the built digest when its manifest, byte for byte, hashes to it (the index carries
+          # the attestations, so they are the same too; checked on the digest above). The raw manifest is
+          # read instead of a --format template, which older buildx releases on the runners print differently.
           while IFS= read -r t; do
             [ -n "$t" ] || continue
-            got="$(docker buildx imagetools inspect "$t" --format '{{.Manifest.Digest}}')"
+            got="sha256:$(docker buildx imagetools inspect --raw "$t" | sha256sum | cut -d' ' -f1)"
             if [ "$got" != "$DIGEST" ]; then echo "::error::$t is $got, not the built $DIGEST"; exit 1; fi
-            if ! docker buildx imagetools inspect "$t" --format '{{json .Provenance}}' | jq -e 'length > 0' > /dev/null; then
-              echo "::error::$t has no provenance"; exit 1
-            fi
           done <<< "$TAGS"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Keyless: the certificate binds the signature to this workflow through GitHub's OIDC identity.
