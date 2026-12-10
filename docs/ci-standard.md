@@ -2,7 +2,7 @@
 
 How CI is shared across the ecleangg repos. The building blocks live in this repository
 (`ecleangg/.github`) and are public so private repos on the Free plan can call them. Workflows that
-publish or hold deploy credentials live in the private `ecleangg/.github-private`. Nothing is uploaded to
+hold deploy credentials live in the private `ecleangg/.github-private`. Nothing is uploaded to
 code scanning (private repos cannot use it); every result is a markdown table in the job summary plus
 the job's exit code.
 
@@ -425,7 +425,8 @@ jobs:
 #### docker-build
 
 `docker-build.yml`: builds an image without pushing it (pull request check) and scans it with
-`actions/trivy-image`. Needs Docker. Publishing is `docker-publish.yml` in `.github-private`.
+`actions/trivy-image`. Needs Docker. One build: the tarball is scanned and, with `smoke`, loaded and
+smoke-tested, so the scanned image is the tested image. Publishing is [`image-publish.yml`](#image-publish).
 Permissions: `contents: read`.
 
 | Input | Default | Meaning |
@@ -440,6 +441,9 @@ Permissions: `contents: read`.
 | `forgejo-npm` | `false` | Pass a read-only Forgejo token from OpenBao (`kv/ci/npm-read/forgejo-registry`, role `ci-npm-read`) as the BuildKit secret `forgejo_packages_token`, to install `@ecleangg` packages from git.eclean.gg. The caller's job needs `id-token: write` (the job asks for it, so every caller must grant it when it re-pins) |
 | `scan` | `true` | Scan the built image (HIGH and CRITICAL fail) |
 | `ignore-file` | `.trivyignore` | The scan's ignore file, every entry with a reason; one per image in a repo with several |
+| `reproducible` | `false` | `SOURCE_DATE_EPOCH` (commit time) as a build argument and rewritten layer timestamps, as `image-publish.yml` builds |
+| `smoke` | empty | Shell command run after the scan with the image loaded into Docker as `<name>:ci`, that reference in `IMAGE_REF` |
+| `smoke-artifact` | empty | Path glob uploaded (1 day) after the smoke command, pass or fail |
 | `heavy-slots` | `true` | Queue for a [heavy-job slot](#heavy-job-slots) before the build |
 | `timeout-minutes` | `45` | Job limit |
 
@@ -452,6 +456,73 @@ jobs:
     uses: ecleangg/.github/.github/workflows/docker-build.yml@<sha> # <ref>
     with:
       name: booky
+```
+
+#### image-publish
+
+`image-publish.yml`: the one way images are published. Builds once, pushes by digest untagged with SLSA v1
+provenance (`mode=max`) and an SBOM, scans that digest with `actions/trivy-image` and smoke-tests it, and
+only if both pass adds the tags (`docker buildx imagetools create`, a registry-side copy: same digest,
+attestations stay), checks the digest is unchanged and the provenance is attached, then signs with cosign
+(keyless) and verifies. A vulnerable or broken image is never tagged; its untagged digest stays in the
+registry for `package-prune`. A tarball is not scanned instead because the docker exporter cannot export an
+image index and Trivy does not read an OCI archive: the pushed digest is what gets the tags, so it is what
+is scanned.
+
+The workflow is public and holds no secret. Defaults are for a public repo: `ghcr.io` with the workflow
+token, on a GitHub-hosted runner. A private repo publishes to Forgejo on the self-hosted pool: `registry:
+git.eclean.gg` and `runs-on: ''`; the registry login is then fetched from OpenBao inside the workflow (role
+`ci-<repo>`, `kv/ci/<repo>/forgejo-registry`; the role is bound to the caller's repository and ref, not to a
+workflow) unless the `registry_username` and `registry_password` secrets are passed.
+
+Caller permissions: `contents: read`, `packages: write` (ghcr.io), `id-token: write` (cosign, OpenBao). No
+`attestations: write`: the provenance is BuildKit's and the signature cosign's. Callers trigger on release
+tags (`push: tags: ['v*']`) or `workflow_dispatch`.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `runs-on` | `ubuntu-24.04` | Runner label or JSON array. Empty: the self-hosted Linux pool (`heavy` with `CI_RUNNER_POOLS` on) |
+| `registry` | `ghcr.io` | Or `git.eclean.gg` |
+| `image` | `<registry>/<owner>/<repo>` | Image name with registry |
+| `context`, `file`, `target` | `.`, `Dockerfile`, empty | Build |
+| `build-args` | empty | Newline-separated, no secrets |
+| `packages-secret` | `false` | The workflow token as BuildKit secret `github_packages_token` |
+| `forgejo-npm` | `false` | A read-only Forgejo token from OpenBao (role `ci-npm-read`) as BuildKit secret `forgejo_packages_token`. Needs `id-token: write` |
+| `ref` | triggering commit | Commit to build (a `workflow_run` caller passes `head_sha`) |
+| `tags` | branch, semver, short sha | `docker/metadata-action` rules; `type=raw,value=...` for explicit tags. A `v0.*` tag gets no bare `0` |
+| `sha-tag-long` | `false` | Also `sha-<40 characters>` |
+| `labels` | empty | Extra `key=value` image labels |
+| `reproducible`, `source-date-epoch` | `false`, commit time | `SOURCE_DATE_EPOCH`, rewritten layer timestamps, pinned created label |
+| `layer-compression` | `zstd` | Or `gzip` |
+| `cache-scope` | repo name | GitHub Actions cache scope on hosted runners (self-hosted daemons keep their own cache) |
+| `ignore-file` | `.trivyignore` | Trivy ignore file, every entry with a reason |
+| `smoke` | empty | Shell command on the pushed digest before tagging: `IMAGE_REF` (`<image>@<digest>`, already pulled), `IMAGE`, `DIGEST`, `TAG` |
+| `smoke-artifact` | empty | Path glob uploaded (3 days) after the smoke command |
+| `verify` | empty | Shell command after tagging and signing: `IMAGE`, `DIGEST`, `TAGS` |
+| `concurrency-group` | `image-publish-<repo>-<ref>` | Runs queue, never cancel |
+| `heavy-slots` | `true` | [Heavy-job slot](#heavy-job-slots) before the build |
+| `timeout-minutes` | `90` | Job limit |
+
+Secrets (all optional): `forgejo_packages_token` (replaces the `forgejo-npm` fetch), `registry_username`,
+`registry_password` (replace the OpenBao registry login). Outputs: `digest`, `image`, `tags`.
+
+Verify a signature: `cosign verify <image>@<digest> --certificate-identity-regexp
+'^https://github\.com/ecleangg/\.github/\.github/workflows/image-publish\.yml@'
+--certificate-github-workflow-repository ecleangg/<repo> --certificate-oidc-issuer
+https://token.actions.githubusercontent.com`.
+
+```yaml
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ecleangg/.github/.github/workflows/image-publish.yml@<sha> # <ref>
+    with:
+      registry: git.eclean.gg
+      runs-on: ''
+      forgejo-npm: true
 ```
 
 #### pr-gate
