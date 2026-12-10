@@ -123,9 +123,9 @@ jobs:
           re='^([a-z]+)(\([^)]*\))?(!)?: '
           if [[ "$title" =~ $re ]]; then
             type="${BASH_REMATCH[1]}"
-            if [ -n "${BASH_REMATCH[3]}" ] || grep -qE '^BREAKING[ -]CHANGE: ' <<< "$body"; then bump=major
-            elif in_list "$type" "$MINOR_TYPES"; then bump=minor
-            elif in_list "$type" "$PATCH_TYPES"; then bump=patch
+            if [ -n "${BASH_REMATCH[3]}" ] || grep -qE '^BREAKING[ -]CHANGE: ' <<< "$body"; then bump="major"
+            elif in_list "$type" "$MINOR_TYPES"; then bump="minor"
+            elif in_list "$type" "$PATCH_TYPES"; then bump="patch"
             fi
           fi
           out bump "$bump"
