@@ -119,7 +119,7 @@ jobs:
             title="$(head -n 1 <<< "$message")"; body="$(tail -n +2 <<< "$message")"
           fi
 
-          bump=none
+          bump="none"
           re='^([a-z]+)(\([^)]*\))?(!)?: '
           if [[ "$title" =~ $re ]]; then
             type="${BASH_REMATCH[1]}"
@@ -159,14 +159,14 @@ jobs:
             notes="Preview of the release this pull request would publish, kept up to date by the Version workflow. The version is final only at merge: it is computed from the latest tag then.
 
           - $title (#$PR_NUMBER), bump $bump from ${prev:-no earlier release}"
-            first=true
+            first=1
             for id in $ids; do
-              if $first; then
+              if [ "$first" = 1 ]; then
                 gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="$tag" -f name="$name" -f body="$notes" -F draft=true --silent
-                first=false
+                first=0
               else gh api -X DELETE "repos/$REPO/releases/$id" --silent; fi
             done
-            if $first; then
+            if [ "$first" = 1 ]; then
               gh api -X POST "repos/$REPO/releases" -f tag_name="$tag" -f name="$name" -f body="$notes" -F draft=true --silent
             fi
             summary "Preview: this pull request would release \`$tag\` ($bump)."
