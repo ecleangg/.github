@@ -84,7 +84,7 @@ jobs:
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (github.event.repository.private && (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'light')) || fromJSON('["self-hosted","Linux","X64"]')) || 'ubuntu-slim') }}
     timeout-minutes: 10
     concurrency:
-      group: version-${{ github.repository }}-${{ inputs.tag-prefix }}-${{ github.event_name == 'push' && 'push' || github.event.pull_request.number }}
+      group: version-${{ github.repository }}-${{ inputs.tag-prefix }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'push' }}
       queue: max
     permissions:
       contents: write
