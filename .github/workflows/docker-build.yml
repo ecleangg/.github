@@ -1,5 +1,6 @@
 # Builds a Docker image without pushing it, as a pull request check, and scans the result with
-# actions/trivy-image. Publishing (registry login, push, signing) is in ecleangg/.github-private.
+# actions/trivy-image. One build: the tarball is scanned, then (with `smoke`) loaded and smoke-tested, so
+# the scanned image is the tested image. Publishing (registry login, push, signing) is image-publish.yml.
 #
 # Draft pull requests skip it. On the self-hosted runners the build runs on the Docker daemon's own
 # BuildKit (buildx `docker` driver), whose layer cache and RUN --mount=type=cache directories persist
@@ -55,6 +56,18 @@ on:
         description: "The scan's .trivyignore (every entry needs a reason); per image in a repo with several"
         type: string
         default: ".trivyignore"
+      reproducible:
+        description: "Set SOURCE_DATE_EPOCH to the commit's committer time (build argument) and rewrite layer timestamps with it, like image-publish.yml, so the scanned image is built the way the published one is"
+        type: boolean
+        default: false
+      smoke:
+        description: "Shell command run after the scan, in the checkout, with the built image loaded into Docker as <name>:ci and that reference in IMAGE_REF; a failure fails the job"
+        type: string
+        default: ""
+      smoke-artifact:
+        description: "Path glob uploaded as an artifact after the smoke command, pass or fail"
+        type: string
+        default: ""
       heavy-slots:
         description: "Queue for a host slot before the heavy steps, so a runner host does not run more than CI_HEAVY_SLOTS_* of these jobs at once (actions/host-slot)"
         type: boolean
@@ -104,6 +117,8 @@ jobs:
           WRITE: ${{ github.ref_name == github.event.repository.default_branch }}
           SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
           PACKAGES_SECRET: ${{ inputs.packages-secret }}
+          REPRODUCIBLE: ${{ inputs.reproducible }}
+          BUILD_ARGS: ${{ inputs.build-args }}
           TOKEN: ${{ github.token }}
           FORGEJO_TOKEN: ${{ steps.forgejo.outputs.FORGEJO_NPM_TOKEN }}
         run: |
@@ -113,6 +128,12 @@ jobs:
             if [ -n "$FORGEJO_TOKEN" ]; then echo "forgejo_packages_token=$FORGEJO_TOKEN"; fi
             echo "ECLEAN_EOF"
           } >> "$GITHUB_OUTPUT"
+          if [ "$REPRODUCIBLE" = true ]; then
+            epoch="$(git log -1 --format=%ct)"
+            BUILD_ARGS="${BUILD_ARGS:+$BUILD_ARGS$'\n'}SOURCE_DATE_EPOCH=$epoch"
+            echo "rewrite=,rewrite-timestamp=true" >> "$GITHUB_OUTPUT"
+          fi
+          { echo "build-args<<ECLEAN_EOF"; echo "$BUILD_ARGS"; echo "ECLEAN_EOF"; } >> "$GITHUB_OUTPUT"
           # Self-hosted: the daemon's BuildKit keeps its cache itself, nothing to import or export.
           if [ "$SELF_HOSTED" = true ]; then
             echo "driver=docker" >> "$GITHUB_OUTPUT"
@@ -140,10 +161,10 @@ jobs:
           context: ${{ inputs.context }}
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
-          build-args: ${{ inputs.build-args }}
+          build-args: ${{ steps.cache.outputs.build-args }}
           platforms: linux/amd64
           push: false
-          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar${{ steps.cache.outputs.rewrite }}
           tags: ${{ inputs.name }}:ci
           cache-from: ${{ steps.cache.outputs.from }}
           cache-to: ${{ steps.cache.outputs.to }}
@@ -156,3 +177,23 @@ jobs:
           tarball: ${{ runner.temp }}/image.tar
           title: ${{ inputs.name }}
           ignore-file: ${{ inputs.ignore-file }}
+      # The scanned tarball, loaded into the runner's Docker daemon under <name>:ci.
+      - name: Smoke
+        if: fromJSON(steps.changes.outputs.matches).image && inputs.smoke != ''
+        env:
+          SMOKE: ${{ inputs.smoke }}
+          IMAGE_REF: ${{ inputs.name }}:ci
+        run: |
+          docker load --input "$RUNNER_TEMP/image.tar"
+          bash -eo pipefail -c "$SMOKE"
+      - name: Upload smoke artifact
+        if: always() && fromJSON(steps.changes.outputs.matches).image && inputs.smoke-artifact != ''
+        # Artifact storage can be full; missing smoke logs must not block the check.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-build-smoke-${{ inputs.name }}-${{ github.sha }}
+          path: ${{ inputs.smoke-artifact }}
+          if-no-files-found: ignore
+          retention-days: 1
+          overwrite: true

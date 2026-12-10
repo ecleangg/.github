@@ -2,8 +2,8 @@
 
 Shared GitHub configuration for the ecleangg org: reusable CI workflows and composite actions, workflow
 templates for new repos, the Renovate preset, org rulesets, repo settings and the local git hooks. The
-repository is public so private repos on the Free plan can call the workflows. Workflows that publish
-or hold deploy credentials are in the private `ecleangg/.github-private`.
+repository is public so private repos on the Free plan can call the workflows. Workflows that hold deploy
+credentials are in the private `ecleangg/.github-private`.
 
 Everything runs on the self-hosted Linux pool by default in a private repository and on GitHub-hosted
 runners (`ubuntu-slim` for light jobs) in a public one. How it fits together, the policies and the
@@ -17,7 +17,8 @@ full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 | [`rust-ci.yml`](docs/ci-standard.md#rust-ci) | Format, clippy, tests, coverage and audit on the affected workspace members |
 | [`go-ci.yml`](docs/ci-standard.md#go-ci) | gofmt, vet, tests and vulnerability audit on the affected packages |
 | [`verify.yml`](docs/ci-standard.md#verify) | One `verify` command, for infra, config and docs repos |
-| [`docker-build.yml`](docs/ci-standard.md#docker-build) | Build an image without pushing it and scan it |
+| [`docker-build.yml`](docs/ci-standard.md#docker-build) | Build an image without pushing it, scan it and optionally smoke-test it |
+| [`image-publish.yml`](docs/ci-standard.md#image-publish) | Build once, push by digest, scan and smoke the digest, then tag, sign and verify |
 | [`pr-gate.yml`](docs/ci-standard.md#pr-gate) | Draft and changed-files gate for repos with several CI jobs |
 | [`security.yml`](docs/ci-standard.md#security) | Secret scan, workflow lint, OSV, Opengrep, Trivy configuration scan |
 | [`trivy-image-scheduled.yml`](docs/ci-standard.md#trivy-image-scheduled) | Scheduled scan of a published image |

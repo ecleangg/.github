@@ -1,0 +1,422 @@
+# Builds one image once and publishes it: pushed by digest and untagged, with SLSA v1 provenance
+# (mode=max) and an SBOM; that digest is scanned with Trivy and smoke-tested; only if both pass does it get
+# its tags (a registry-side copy of the index, so the digest and its attestations stay as built), then a
+# keyless cosign signature. A vulnerable or broken image is never tagged. The workflow holds no secrets: a
+# caller passes the optional ones (`secrets:`), and ghcr.io needs only the workflow token.
+#
+# Why the registry copy is what is scanned and tested: a docker tarball cannot carry attestations (the
+# docker exporter rejects an image index) and Trivy does not read an OCI archive, so a tarball and the
+# pushed image would be two different artifacts. Scanning the digest that gets the tags is the strongest
+# form of "what is scanned is what is published". If scan or smoke fails, the untagged digest stays in the
+# registry for package-prune; nothing is tagged or signed.
+#
+# Callers publish on release tags (`push: tags: ['v*']`) or on workflow_dispatch, and grant the job
+#   contents: read     the checkout
+#   packages: write    the push to ghcr.io (the Forgejo login comes from OpenBao)
+#   id-token: write    cosign's keyless signature, and the OpenBao login (Forgejo registry, `forgejo-npm`)
+# No `attestations: write`: the provenance is BuildKit's and the signature is cosign's, neither uses
+# GitHub's attestation store.
+#
+# Defaults: ghcr.io with the workflow token on a GitHub-hosted runner (public repos). A private repo
+# publishes to git.eclean.gg on the self-hosted pool: `registry: git.eclean.gg` and `runs-on: ''`; the
+# login is fetched from OpenBao inside this workflow (the role is bound to the caller's repository and
+# ref, not to a workflow, so it works from here), or passed as the registry_* secrets.
+#
+# The signature's certificate names this reusable workflow, not the caller: verify with
+#   cosign verify <image>@<digest> \
+#     --certificate-identity-regexp '^https://github\.com/ecleangg/\.github/\.github/workflows/image-publish\.yml@' \
+#     --certificate-github-workflow-repository ecleangg/<repo> \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+name: Image publish
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: 'Runner label, or a JSON array of labels; needs Docker. Default GitHub-hosted, for public repos; a private repo passes an empty string for the self-hosted Linux pool (with the variable CI_RUNNER_POOLS on, its `heavy` label) or a JSON array'
+        type: string
+        default: ubuntu-24.04
+      registry:
+        description: "Registry to push to: ghcr.io (the workflow token), or another such as git.eclean.gg, our Forgejo registry, whose login comes from OpenBao (kv/ci/<repo>/forgejo-registry: username, token; role ci-<repo>) unless the registry_username and registry_password secrets are passed"
+        type: string
+        default: ghcr.io
+      image:
+        description: "Image name, with registry; default <registry>/<owner>/<repo>"
+        type: string
+        default: ""
+      context:
+        type: string
+        default: "."
+      file:
+        description: "Dockerfile, relative to the repository root"
+        type: string
+        default: Dockerfile
+      target:
+        description: "Build stage"
+        type: string
+        default: ""
+      build-args:
+        description: "Newline-separated build arguments (no secrets)"
+        type: string
+        default: ""
+      packages-secret:
+        description: "Pass the workflow token as the BuildKit secret `github_packages_token` (reads @ecleangg packages from GitHub Packages; grant packages: read or write)"
+        type: boolean
+        default: false
+      forgejo-npm:
+        description: "Read @ecleangg packages from our Forgejo registry: log in to OpenBao (role ci-npm-read) and pass its read-only token as the BuildKit secret `forgejo_packages_token`. Needs `id-token: write`. The forgejo_packages_token secret, when passed, takes its place"
+        type: boolean
+        default: false
+      ref:
+        description: "Commit, branch or tag to build; default the triggering commit. A workflow_run caller passes github.event.workflow_run.head_sha"
+        type: string
+        default: ""
+      tags:
+        description: "docker/metadata-action tags. The default adds 1.2.3, 1.2, 1 and latest on a v* tag event (no bare 0 for 0.x), the branch name on a branch run and sha-<short>"
+        type: string
+        default: |
+          type=ref,event=branch
+          type=semver,pattern={{version}}
+          type=semver,pattern={{major}}.{{minor}}
+          type=semver,pattern={{major}}
+          type=sha,format=short
+      sha-tag-long:
+        description: "Also tag sha-<40-character commit>, for the same commit as the short sha tag"
+        type: boolean
+        default: false
+      labels:
+        description: "Extra image labels, one key=value per line, on top of metadata-action's OCI labels"
+        type: string
+        default: ""
+      reproducible:
+        description: "Set SOURCE_DATE_EPOCH (build argument) and rewrite layer timestamps with it, and pin the created label to it, so a rebuild of the same inputs gives the same digest"
+        type: boolean
+        default: false
+      source-date-epoch:
+        description: "The epoch for `reproducible`, in seconds; default the commit's committer time"
+        type: string
+        default: ""
+      layer-compression:
+        description: "Layer compression of the pushed image: zstd (smaller; needs Docker Engine 23+, containerd 1.5+ or Podman 4+ to pull) or gzip"
+        type: string
+        default: zstd
+      cache-scope:
+        description: "Name of the layer cache on GitHub-hosted runners (the self-hosted daemon keeps its own); default the repository name"
+        type: string
+        default: ""
+      ignore-file:
+        description: "Trivy ignore file in the caller's repository, every entry with a reason"
+        type: string
+        default: .trivyignore
+      smoke:
+        description: "Shell command run on the pushed digest, in the checkout, before anything is tagged. IMAGE_REF is <image>@<digest>, already pulled into Docker; IMAGE, DIGEST and TAG (the first tag) are set too. A failure stops the publish. Empty: no smoke test"
+        type: string
+        default: ""
+      smoke-artifact:
+        description: "Path glob uploaded as an artifact after the smoke command, pass or fail"
+        type: string
+        default: ""
+      verify:
+        description: "Shell command run after the tags and the signature, in the checkout, with IMAGE, DIGEST and TAGS (one per line) in the environment; a failure fails the job"
+        type: string
+        default: ""
+      concurrency-group:
+        description: "Concurrency group replacing the default (one per repository and ref); runs queue and are never cancelled"
+        type: string
+        default: ""
+      heavy-slots:
+        description: "Queue for a host slot before the build, so a runner host does not run more than CI_HEAVY_SLOTS_* heavy jobs at once (actions/host-slot)"
+        type: boolean
+        default: true
+      timeout-minutes:
+        type: number
+        default: 90
+    secrets:
+      forgejo_packages_token:
+        description: "Optional. Passed as the BuildKit secret `forgejo_packages_token` (a Dockerfile reading @ecleangg packages from git.eclean.gg). Instead of this, `forgejo-npm` fetches a read-only token from OpenBao"
+        required: false
+      registry_username:
+        description: "Optional. Registry login for a registry that is not ghcr.io, replacing the OpenBao login"
+        required: false
+      registry_password:
+        description: "Optional. Its password or token"
+        required: false
+    outputs:
+      digest:
+        description: "Pushed image digest"
+        value: ${{ jobs.publish.outputs.digest }}
+      image:
+        description: "Image name"
+        value: ${{ jobs.publish.outputs.image }}
+      tags:
+        description: "Pushed tags, one per line"
+        value: ${{ jobs.publish.outputs.tags }}
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Build, scan and publish image
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # One publish at a time per repository and ref (or the caller's group), queued, never cancelled: a
+    # cancelled run could leave a pushed digest untagged or unsigned.
+    concurrency:
+      group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('image-publish-{0}-{1}', github.repository, github.ref) }}
+      queue: max
+    permissions:
+      contents: read
+      packages: write # The push to ghcr.io.
+      id-token: write # cosign's keyless signature, and the OpenBao logins.
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      image: ${{ steps.name.outputs.image }}
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: commit
+        env:
+          BUILD_ARGS: ${{ inputs.build-args }}
+          LABELS: ${{ inputs.labels }}
+          REPRODUCIBLE: ${{ inputs.reproducible }}
+          EPOCH: ${{ inputs.source-date-epoch }}
+          RULES: ${{ inputs.tags }}
+          LONG_SHA: ${{ inputs.sha-tag-long }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ "$REPRODUCIBLE" = true ]; then
+            epoch="${EPOCH:-$(git log -1 --format=%ct)}"
+            created="$(date -u -d "@$epoch" +%FT%TZ)"
+            echo "SOURCE_DATE_EPOCH=$epoch ($created)"
+            BUILD_ARGS="${BUILD_ARGS:+$BUILD_ARGS$'\n'}SOURCE_DATE_EPOCH=$epoch"
+            LABELS="${LABELS:+$LABELS$'\n'}org.opencontainers.image.created=$created"
+            echo "rewrite=,rewrite-timestamp=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$LONG_SHA" = true ]; then RULES="${RULES:+$RULES$'\n'}type=sha,format=long"; fi
+          {
+            echo "build-args<<ECLEAN_EOF"; echo "$BUILD_ARGS"; echo "ECLEAN_EOF"
+            echo "labels<<ECLEAN_EOF"; echo "$LABELS"; echo "ECLEAN_EOF"
+            echo "tag-rules<<ECLEAN_EOF"; echo "$RULES"; echo "ECLEAN_EOF"
+          } >> "$GITHUB_OUTPUT"
+      # Which logins come from OpenBao (the `secrets` context is not available in a step's `if`).
+      - id: need
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          REGISTRY_PASSWORD: ${{ secrets.registry_password }}
+          FORGEJO_NPM: ${{ inputs.forgejo-npm }}
+          FORGEJO_TOKEN: ${{ secrets.forgejo_packages_token }}
+        run: |
+          echo "registry=$([ "$REGISTRY" != ghcr.io ] && [ -z "$REGISTRY_PASSWORD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "npm=$([ "$FORGEJO_NPM" = true ] && [ -z "$FORGEJO_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # The registry login for anything but ghcr.io, from the caller's OpenBao role (ci-<repo>, in
+      # containers/podman/stacks/openbao/stack.yml) unless the caller passed one.
+      - id: openbao
+        if: steps.need.outputs.registry == 'true'
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: https://secret.eclean.gg
+          method: jwt
+          role: ci-${{ github.event.repository.name }}
+          jwtGithubAudience: https://secret.eclean.gg
+          exportEnv: false
+          # vault-action splits secrets on semicolons, not on lines.
+          secrets: |
+            kv/data/ci/${{ github.event.repository.name }}/forgejo-registry username | REGISTRY_USERNAME ;
+            kv/data/ci/${{ github.event.repository.name }}/forgejo-registry token | REGISTRY_TOKEN
+      # The read-only token for @ecleangg packages (what a build secret should be, rather than the push token).
+      - id: forgejo
+        if: steps.need.outputs.npm == 'true'
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: https://secret.eclean.gg
+          method: jwt
+          role: ci-npm-read
+          jwtGithubAudience: https://secret.eclean.gg
+          exportEnv: false
+          secrets: |
+            kv/data/ci/npm-read/forgejo-registry token | FORGEJO_NPM_TOKEN
+      - id: name
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          IMAGE: ${{ inputs.image }}
+          CACHE_SCOPE: ${{ inputs.cache-scope }}
+          PACKAGES_SECRET: ${{ inputs.packages-secret }}
+          GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ secrets.forgejo_packages_token || steps.forgejo.outputs.FORGEJO_NPM_TOKEN }}
+          WRITE: ${{ github.ref_name == github.event.repository.default_branch }}
+          SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
+        run: |
+          image="${IMAGE:-$REGISTRY/$GITHUB_REPOSITORY}"
+          echo "image=${image,,}" >> "$GITHUB_OUTPUT"
+          {
+            echo "secrets<<ECLEAN_EOF"
+            if [ "$PACKAGES_SECRET" = true ]; then echo "github_packages_token=$GITHUB_PACKAGES_TOKEN"; fi
+            if [ -n "$FORGEJO_TOKEN" ]; then echo "forgejo_packages_token=$FORGEJO_TOKEN"; fi
+            echo "ECLEAN_EOF"
+          } >> "$GITHUB_OUTPUT"
+          # BuildKit's layer cache: on the self-hosted runners the Docker daemon's own BuildKit (buildx
+          # `docker` driver) keeps it, bounded by the daemon's builder GC, so there is nothing to
+          # import, export or swap. GitHub-hosted runners use the Actions cache, written only from the
+          # default branch (a pull request's cache is private to it, and main reads only its own).
+          scope="${CACHE_SCOPE:-${GITHUB_REPOSITORY#*/}}"
+          if [ "$SELF_HOSTED" = true ]; then
+            echo "driver=docker" >> "$GITHUB_OUTPUT"
+          else
+            echo "driver=docker-container" >> "$GITHUB_OUTPUT"
+            echo "cache-from=type=gha,scope=$scope" >> "$GITHUB_OUTPUT"
+            if [ "$WRITE" = true ]; then echo "cache-to=type=gha,scope=$scope,mode=max" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ steps.name.outputs.driver }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username || steps.openbao.outputs.REGISTRY_USERNAME }}
+          password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password || steps.openbao.outputs.REGISTRY_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: ${{ steps.commit.outputs.tag-rules }}
+          labels: ${{ steps.commit.outputs.labels }}
+        env:
+          # Tag by the commit built, not the one that triggered the caller (a workflow_run's is the
+          # default branch's head).
+          GITHUB_SHA: ${{ steps.commit.outputs.sha }}
+      # metadata-action emits a bare major for 0.x as well; 0.x stays unstable, so no `:0`.
+      - id: tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" == v0.* ]]; then
+            TAGS="$(grep -vxF "$IMAGE:0" <<< "$TAGS" || true)"
+          fi
+          if [ -z "$TAGS" ]; then echo "::error::No tags: the tag rules gave none for this event"; exit 1; fi
+          { echo "tags<<ECLEAN_EOF"; echo "$TAGS"; echo "ECLEAN_EOF"; } >> "$GITHUB_OUTPUT"
+      # Queues for one of the host's heavy slots (variables CI_HEAVY_SLOTS_LINUX / _WINDOWS), so a host
+      # runs only that many image builds at once. Does nothing off the self-hosted runners.
+      - name: Heavy-job slot
+        if: inputs.heavy-slots
+        uses: $/.github/actions/host-slot
+        with:
+          slots-linux: ${{ vars.CI_HEAVY_SLOTS_LINUX }}
+          slots-windows: ${{ vars.CI_HEAVY_SLOTS_WINDOWS }}
+      # One build, pushed by digest and untagged (`tags` would turn it into a tagged push, which
+      # push-by-digest rejects), with SLSA v1 provenance asked for by version so its layout never depends
+      # on the builder's default, and the SBOM from a pinned scanner.
+      # unpack=false: the Docker daemon's BuildKit (the `docker` driver on the self-hosted runners)
+      # unpacks into its image store by default, which it refuses together with rewrite-timestamp; the
+      # pushed digest is the same either way. Layers are recompressed to the chosen algorithm (OCI media
+      # types, which zstd needs) so the push is the same size whatever the build cache holds.
+      - name: Build and push by digest
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.file }}
+          target: ${{ inputs.target }}
+          build-args: ${{ steps.commit.outputs.build-args }}
+          platforms: linux/amd64
+          # Base images are digest-pinned where they can be; pull anyway so a moved tag is noticed.
+          pull: true
+          push: false
+          outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true,unpack=false,compression=${{ inputs.layer-compression }},force-compression=true,oci-mediatypes=true${{ steps.commit.outputs.rewrite }}
+          provenance: mode=max,version=v1
+          sbom: generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+          cache-from: ${{ steps.name.outputs.cache-from }}
+          cache-to: ${{ steps.name.outputs.cache-to }}
+          labels: ${{ steps.meta.outputs.labels }}
+          github-token: ""
+          secrets: ${{ steps.name.outputs.secrets }}
+      # The digest is the image index the attestations are part of; make sure it resolves and has them.
+      - name: Check the pushed digest
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Provenance}}' | jq -e 'length > 0' > /dev/null
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .SBOM}}' | jq -e 'length > 0' > /dev/null
+      - name: Scan image
+        uses: $/.github/actions/trivy-image
+        with:
+          image: ${{ steps.name.outputs.image }}@${{ steps.push.outputs.digest }}
+          registry-username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username || steps.openbao.outputs.REGISTRY_USERNAME }}
+          registry-password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password || steps.openbao.outputs.REGISTRY_TOKEN }}
+          ignore-file: ${{ inputs.ignore-file }}
+          title: ${{ steps.name.outputs.image }}
+      - name: Smoke
+        if: inputs.smoke != ''
+        env:
+          SMOKE: ${{ inputs.smoke }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          IMAGE_REF="$IMAGE@$DIGEST"
+          TAG="$(head -n1 <<< "$TAGS")"
+          export IMAGE_REF TAG
+          echo "IMAGE_REF=$IMAGE_REF"
+          docker pull --quiet "$IMAGE_REF" > /dev/null
+          bash -eo pipefail -c "$SMOKE"
+      - name: Upload smoke artifact
+        if: always() && inputs.smoke-artifact != ''
+        # Artifact storage can be full; missing smoke logs must not block publishing.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-publish-smoke-${{ steps.commit.outputs.sha }}
+          path: ${{ inputs.smoke-artifact }}
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
+      # Scan and smoke passed: point the tags at the digest (a registry-side copy of the index, so the
+      # digest and its attestations stay as built).
+      - name: Tag
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          args=()
+          while IFS= read -r t; do [ -n "$t" ] && args+=(--tag "$t"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+          for t in "${args[@]}"; do
+            [ "$t" = --tag ] && continue
+            docker buildx imagetools inspect "$t" --format '{{json .Provenance}}' | jq -e 'length > 0' > /dev/null
+            [ "$(docker buildx imagetools inspect "$t" --format '{{.Manifest.Digest}}')" = "$DIGEST" ]
+          done
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # Keyless: the certificate binds the signature to this workflow through GitHub's OIDC identity.
+      - name: Sign
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp '^https://github\.com/ecleangg/\.github/\.github/workflows/image-publish\.yml@' \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          {
+            echo "### Published"
+            echo
+            echo "\`$IMAGE@$DIGEST\`, signed keylessly by ecleangg/.github's image-publish.yml for $GITHUB_REPOSITORY; SLSA v1 provenance and an SBOM are attached. Tags:"
+            echo
+            while IFS= read -r t; do echo "- \`$t\`"; done <<< "$TAGS"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify
+        if: inputs.verify != ''
+        env:
+          VERIFY: ${{ inputs.verify }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: bash -eo pipefail -c "$VERIFY"
