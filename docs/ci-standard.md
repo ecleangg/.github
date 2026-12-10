@@ -387,6 +387,7 @@ Permissions: `contents: read`.
 | `packages-secret` | `false` | Pass the workflow token as the BuildKit secret `github_packages_token` |
 | `forgejo-npm` | `false` | Pass a read-only Forgejo token from OpenBao (`kv/ci/npm-read/forgejo-registry`, role `ci-npm-read`) as the BuildKit secret `forgejo_packages_token`, to install `@ecleangg` packages from git.eclean.gg. The caller's job needs `id-token: write` (the job asks for it, so every caller must grant it when it re-pins) |
 | `scan` | `true` | Scan the built image (HIGH and CRITICAL fail) |
+| `ignore-file` | `.trivyignore` | The scan's ignore file, every entry with a reason; one per image in a repo with several |
 | `heavy-slots` | `true` | Queue for a [heavy-job slot](#heavy-job-slots) before the build |
 | `timeout-minutes` | `45` | Job limit |
 

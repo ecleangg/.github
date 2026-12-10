@@ -51,6 +51,10 @@ on:
         description: "Scan the built image with actions/trivy-image (HIGH and CRITICAL fail)"
         type: boolean
         default: true
+      ignore-file:
+        description: "The scan's .trivyignore (every entry needs a reason); per image in a repo with several"
+        type: string
+        default: ".trivyignore"
       heavy-slots:
         description: "Queue for a host slot before the heavy steps, so a runner host does not run more than CI_HEAVY_SLOTS_* of these jobs at once (actions/host-slot)"
         type: boolean
@@ -151,3 +155,4 @@ jobs:
         with:
           tarball: ${{ runner.temp }}/image.tar
           title: ${{ inputs.name }}
+          ignore-file: ${{ inputs.ignore-file }}
