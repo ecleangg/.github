@@ -698,11 +698,12 @@ are skipped.
 | `initial-version` | `1.0.0` | First release, when no tag with the prefix exists |
 | `minor-types` | `feat` | Types that bump the minor version |
 | `patch-types` | `fix,perf,revert` | Types that bump the patch version |
+| `draft` | `false` | Create the release as a draft and leave it one, for a caller that attaches assets first (below); `false` publishes at once |
 | `version` | empty | An explicit version for a product whose version is declared in a file (an image's `image.yml`, `1.2.3-r2`): no bump is computed, the tag is `tag-prefix` plus the version (`<name>/v`), nothing is released when the tag exists, the notes are the merged pull request's, and it is not marked latest. One caller per product |
 
 Outputs: `released` (`true` when this run published, or the commit was already released), `version`
 (without the prefix; on a pull request the preview), `tag`, `bump` (`major`, `minor`, `patch`,
-`none`), `previous-tag`.
+`none`), `previous-tag`, `release-id` and `draft` (`true` while the release is a draft).
 
 ```yaml
 jobs:
@@ -716,6 +717,45 @@ jobs:
     if: github.event_name == 'push' && needs.version.outputs.released == 'true'
     # build and publish ${{ needs.version.outputs.version }}
 ```
+
+#### version-publish
+
+`version-publish.yml`: publishes the draft release `version` made with `draft: true`. Inputs: `release-id`
+(required, the `release-id` output), `latest` (default `true`; `false` for a per-product tag prefix),
+`runs-on`. Permissions: `contents: write`.
+
+Immutable releases take no asset after they are published, so a caller that has assets (an SBOM, an
+installer, checksums) goes draft, attach, publish:
+
+```yaml
+jobs:
+  version:
+    permissions: { contents: write, pull-requests: read }
+    uses: ecleangg/.github/.github/workflows/version.yml@<sha> # <ref>
+    with:
+      draft: true
+  build:
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    permissions: { contents: write }
+    runs-on: ubuntu-slim
+    steps:
+      # ... build, then attach to the draft (the tag exists already):
+      - run: gh release upload "$TAG" dist/* --clobber
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.version.outputs.tag }}" }
+  publish-release:
+    needs: [version, build] # every job that must succeed first
+    if: ${{ !cancelled() && needs.version.outputs.draft == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    permissions: { contents: write }
+    uses: ecleangg/.github/.github/workflows/version-publish.yml@<sha> # <ref>
+    with:
+      release-id: ${{ needs.version.outputs.release-id }}
+```
+
+`version` makes the tag first and the release as a draft; if any job fails the draft stays, nothing is
+published and the tag stays where it was made, so a rerun of the run finds both and goes on (a rerun
+never makes a second tag or release). Image and npm version tags can use the tag from the start.
+A caller without assets leaves `draft` off and `version` publishes at once.
 
 #### repo-health
 

@@ -44,6 +44,10 @@ on:
         description: "Comma-separated Conventional Commits types that bump the patch version"
         type: string
         default: fix,perf,revert
+      draft:
+        description: "Create the release as a draft and leave it one, for a caller that attaches assets (SBOMs, installers, checksums) first: immutable releases take no asset after publish. The tag exists from the start; the caller's jobs `need` this one, attach with `gh release upload \"$tag\" <files> --clobber`, and a last job calls version-publish.yml only if all succeeded. A rerun finds the tag and the draft and reuses them. false: published at once"
+        type: boolean
+        default: false
       version:
         description: "Explicit version (no prefix) for a product whose version is declared elsewhere, such as an image's image.yml (`1.2.3-r2`): no bump is computed, the tag is `tag-prefix` plus this version, and nothing is released when that tag exists already. The release notes are the merged pull request's title and body, and it is not marked latest. One caller per product, with its own `tag-prefix` (`<name>/v`)"
         type: string
@@ -64,6 +68,12 @@ on:
       previous-tag:
         description: "Latest tag with the prefix before this change; empty when there is none"
         value: ${{ jobs.version.outputs.previous-tag }}
+      release-id:
+        description: "Id of the GitHub release (the draft with `draft: true`); empty when released is false"
+        value: ${{ jobs.version.outputs.release-id }}
+      draft:
+        description: "true while the release is still a draft: version-publish.yml publishes it"
+        value: ${{ jobs.version.outputs.draft }}
 
 permissions: {}
 
@@ -85,6 +95,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       bump: ${{ steps.version.outputs.bump }}
       previous-tag: ${{ steps.version.outputs.previous-tag }}
+      release-id: ${{ steps.version.outputs.release-id }}
+      draft: ${{ steps.version.outputs.draft }}
     steps:
       - id: version
         env:
@@ -103,6 +115,8 @@ jobs:
           MINOR_TYPES: ${{ inputs.minor-types }}
           PATCH_TYPES: ${{ inputs.patch-types }}
           EXPLICIT: ${{ inputs.version }}
+          DRAFT: ${{ inputs.draft }}
+          EVENT_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
         run: |
           set -euo pipefail
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
@@ -129,7 +143,9 @@ jobs:
           bump="none"
           if [ -n "$EXPLICIT" ]; then
             bump=explicit
-            if gh api "repos/$REPO/git/ref/tags/$PREFIX$EXPLICIT" --silent 2> /dev/null; then bump=none; fi
+            # A tag on another commit means this version is released already; on this one, a rerun.
+            at="$(gh api "repos/$REPO/git/ref/tags/$PREFIX$EXPLICIT" --jq .object.sha 2> /dev/null || true)"
+            if [ -n "$at" ] && [ "$at" != "$EVENT_SHA" ]; then bump=none; fi
           fi
           re='^([a-z]+)(\([^)]*\))?(!)?: '
           if [ -n "$EXPLICIT" ]; then :
@@ -186,25 +202,36 @@ jobs:
             exit 0
           fi
 
-          # Push to the default branch.
+          # Push to the default branch. A tag of this product on this commit is a rerun: reuse it.
+          existing="$(gh api "repos/$REPO/git/matching-refs/tags/$PREFIX" --jq ".[] | select(.object.sha == \"$SHA\") | .ref" | sed 's#^refs/tags/##' | head -n 1)"
+          if [ -n "$existing" ]; then
+            tag="$existing"; version="${existing#"$PREFIX"}"
+            out tag "$tag"; out version "$version"
+          fi
           if [ -z "$tag" ]; then
             echo "\`$title\` releases nothing."; summary "No release: \`$title\` bumps nothing."
             out released false; exit 0
           fi
-          existing="$(gh api "repos/$REPO/git/matching-refs/tags/$PREFIX" --jq ".[] | select(.object.sha == \"$SHA\") | .ref" | sed 's#^refs/tags/##' | head -n 1)"
-          if [ -n "$existing" ]; then
-            echo "$SHA is already released as $existing."
-            out released true; out tag "$existing"; out version "${existing#"$PREFIX"}"
-            summary "Already released as \`$existing\`."
+          release_of() { gh api --paginate "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" and .name == \"$tag\") | \"\(.id) \(.draft)\"" | head -n 1; }
+          info="$(release_of || true)"
+          if [ -n "$info" ]; then
+            out released true; out release-id "${info% *}"; out draft "${info#* }"
+            summary "Release \`$tag\` exists already (draft: ${info#* })."
             exit 0
           fi
+          # The tag first, so it exists for everything chained on this run, whatever happens to the release.
+          if [ -z "$existing" ]; then gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent; fi
+          args=(--verify-tag --title "$tag")
           if [ -n "$EXPLICIT" ]; then
             pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0] | select(. != null) | "\(.title) (#\(.number))\n\n\(.body // "")"' || true)"
-            args=(--target "$SHA" --title "$tag" --notes "${pr:-$message}" --latest=false)
+            args+=(--notes "${pr:-$message}" --latest=false)
           else
-            args=(--target "$SHA" --title "$tag" --generate-notes --latest)
+            args+=(--generate-notes)
+            [ "$DRAFT" = true ] || args+=(--latest)
             [ -z "$latest" ] || args+=(--notes-start-tag "$PREFIX$latest")
           fi
+          [ "$DRAFT" != true ] || args+=(--draft)
           gh release create "$tag" "${args[@]}"
-          out released true
-          summary "Released \`$tag\` ($bump) from \`$title\`."
+          info="$(release_of)"
+          out released true; out release-id "${info% *}"; out draft "${info#* }"
+          summary "Released \`$tag\` ($bump) from \`$title\`${DRAFT:+ (draft: $DRAFT)}."
