@@ -8,8 +8,12 @@ the job's exit code.
 
 ## Runners
 
-All shared workflows run on the self-hosted Linux pool by default. Every workflow takes a `runs-on`
-input: a runner label (`ubuntu-24.04`) or a JSON array of labels.
+Placement follows the repository: a public repository runs on GitHub-hosted runners, a private one on the
+self-hosted pools (prd-ams-ci-01 Linux, prd-ams-ci-02 Windows). Every workflow takes a `runs-on` input: a
+runner label (`ubuntu-24.04`) or a JSON array of labels. Left empty, a shared workflow picks by
+`github.event.repository.private`: `ubuntu-slim` for a light job (gate, hygiene, comments, repo-health,
+package-prune, scheduled image scan, every `security` job), `ubuntu-24.04` for the rest, in a public
+repository; the self-hosted pool in a private one (or when the event carries no repository).
 
 | Pool | Labels | Use |
 | --- | --- | --- |
@@ -18,6 +22,19 @@ input: a runner label (`ubuntu-24.04`) or a JSON array of labels.
 | Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, aggregators: 2 runners. Opt-in |
 | Windows | `["self-hosted","Windows","X64"]` | Windows-only work that needs no secrets |
 | GitHub-hosted | `ubuntu-24.04`, `ubuntu-slim` | Public repos: the self-hosted groups do not serve them. This repository's own self-test runs on `ubuntu-slim` |
+
+Rules for the choice:
+
+- Public repository: always GitHub-hosted.
+- Private repository: always self-hosted, except a tiny scheduled job (seconds, at most once or twice a
+  week) that needs no secret and no private host (`git.eclean.gg`, `secret.eclean.gg`, `10.x`): that may
+  use `ubuntu-slim`. The eclean CI app token reads OpenBao on `secret.eclean.gg`, so a job that mints it
+  stays self-hosted.
+- `ubuntu-slim` for quick jobs where it works: 1 vCPU, 5 GB RAM, 15 minutes at most, and it runs in an
+  unprivileged container, so there is no Docker daemon, no `container:` or service containers and no
+  privileged operations. It has git, gh, jq, curl, Node and Python; no Bun or Go. Public repositories pay
+  nothing for it; private ones draw on the included minutes (about $0.002 a minute after them).
+  Anything that builds or runs images, installs toolchains, or can pass 15 minutes takes `ubuntu-24.04`.
 
 The Linux lanes share persistent caches on the host: cargo, rustup, sccache, bun, npm, go, uv, the
 runner tool cache, Playwright browsers, and `CI_LOCAL_CACHE` (used by `actions/local-cache`).
@@ -201,8 +218,8 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
 ### Reusable workflows
 
 `ecleangg/.github/.github/workflows/<file>@<sha> # <ref>`. Every workflow has the input `runs-on`
-(default empty: `["self-hosted","Linux","X64"]`, plus the pool label when `CI_RUNNER_POOLS` is `on`, see
-[Runner pools](#runner-pools)); it is not repeated in the tables below. `outputs.result` of
+(default empty: `ubuntu-slim` or `ubuntu-24.04` in a public repository, else `["self-hosted","Linux","X64"]`
+plus the pool label when `CI_RUNNER_POOLS` is `on`, see [Runner pools](#runner-pools)); it is not repeated in the tables below. `outputs.result` of
 `bun-ci`, `rust-ci`, `go-ci` and `verify` is `success` or `failure`.
 
 #### bun-ci

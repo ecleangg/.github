@@ -5,7 +5,8 @@ templates for new repos, the Renovate preset, org rulesets, repo settings and th
 repository is public so private repos on the Free plan can call the workflows. Workflows that publish
 or hold deploy credentials are in the private `ecleangg/.github-private`.
 
-Everything runs on the self-hosted Linux pool by default. How it fits together, the policies and the
+Everything runs on the self-hosted Linux pool by default in a private repository and on GitHub-hosted
+runners (`ubuntu-slim` for light jobs) in a public one. How it fits together, the policies and the
 full input tables are in [docs/ci-standard.md](docs/ci-standard.md).
 
 ## Reusable workflows
