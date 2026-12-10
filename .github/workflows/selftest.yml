@@ -214,7 +214,7 @@ jobs:
         run: |
           test "$(go env GOVERSION)" = go1.25.4
           test "$(node --version)" = v26.15.0
-          case "$(rustc --version)" in "rustc 1.90.0 "*) ;; *) exit 1 ;; esac
+          case "$(cd tests/fixtures/toolchains && rustc --version)" in "rustc 1.90.0 "*) ;; *) exit 1 ;; esac
           uv --version
           test "$(bun --version)" = 1.4.5
           grep -qx 'version: 0.12.0' <<< "$(shellcheck --version)"
