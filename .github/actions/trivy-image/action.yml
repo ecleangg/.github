@@ -23,9 +23,9 @@ inputs:
     required: false
     default: "true"
   severity:
-    description: "Severities that count."
+    description: "Severities that count, comma-separated. Empty: the org-wide list in config/trivy.yaml of ecleangg/.github."
     required: false
-    default: "HIGH,CRITICAL"
+    default: ""
   registry-username:
     description: "Registry user for a private image (for ghcr.io: the actor)."
     required: false
@@ -132,6 +132,7 @@ runs:
         IGNORE_FILE: ${{ inputs.ignore-file }}
         FAIL: ${{ inputs.fail }}
         SEVERITY: ${{ inputs.severity }}
+        CENTRAL_TRIVY_CONFIG: ${{ github.action_path }}/../../../config/trivy.yaml
         TITLE: ${{ inputs.title }}
         TRIVY_USERNAME: ${{ inputs.registry-username }}
         TRIVY_PASSWORD: ${{ inputs.registry-password }}
@@ -142,6 +143,9 @@ runs:
         set +e -uo pipefail
         if [ -n "$IMAGE" ] && [ -n "$TARBALL" ]; then echo "::error::Set image or tarball, not both"; exit 1; fi
         if [ -z "$IMAGE" ] && [ -z "$TARBALL" ]; then echo "::error::Set image or tarball"; exit 1; fi
+        if [ -z "$SEVERITY" ]; then
+          SEVERITY="$(awk '/^severity:/ { p = 1; next } /^[^ #-]/ { p = 0 } p && /^[[:space:]]*-/ { gsub(/[ -]/, ""); printf "%s%s", s, $0; s = "," }' "$CENTRAL_TRIVY_CONFIG")"
+        fi
         args=(image --scanners vuln,secret --severity "$SEVERITY" --ignore-unfixed --format json
           --output "$RUNNER_TEMP/trivy-image.json")
         ignore=""

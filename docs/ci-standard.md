@@ -240,7 +240,7 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
   (self-repository `uses`); callers always use the full `ecleangg/.github/.github/actions/<name>@<sha>`.
 - The workflows use current GitHub Actions syntax: YAML anchors, `case()`, `parallel:` steps,
   `concurrency.queue: max`, job `cache-mode`, `$/` paths. actionlint 1.7.12 does not know some of these
-  keys; `security.yml` and `.github/actionlint.yaml` ignore exactly those messages and nothing else.
+  keys; `config/actionlint.yaml` ignores exactly those messages and nothing else (see [Central config](#central-config)).
 
 ## Catalogue
 
@@ -574,7 +574,7 @@ types `opened, edited, synchronize, reopened, ready_for_review, labeled, unlabel
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `types` | `feat,fix,docs,refactor,perf,test,build,ci,chore,revert` | Allowed Conventional Commits types |
+| `types` | empty: `config/pr-title-types.txt` | Allowed Conventional Commits types; set it only to narrow or replace the org-wide list |
 | `require-lowercase` | `true` | Subject starts with a lowercase letter |
 | `labeler` | `true` | Run `actions/labeler` when `.github/labeler.yml` exists |
 
@@ -1016,8 +1016,8 @@ Every suppression says why. A suppression without a reason is a finding in revie
 | Tool | Where | How |
 | --- | --- | --- |
 | Trivy (image and Dockerfile) | `.trivyignore` at the repo root (or `path`) | One ID per line, a comment above it with the reason. The file is the baseline for images |
-| zizmor | `.github/zizmor.yml`, or `# zizmor: ignore[rule] reason` | Read automatically |
-| actionlint | `.github/actionlint.yaml` for unsupported new syntax only | Fix it, or `# shellcheck disable=SCxxxx reason` for a script |
+| zizmor | `config/zizmor.yml` in ecleangg/.github for what applies org-wide; `# zizmor: ignore[rule] reason` on the line, or `rules:` in the repo's `.github/zizmor.yml` for the rest | Layered by `central-config` |
+| actionlint | `config/actionlint.yaml` in ecleangg/.github; a repo adds only file-specific `paths:` entries in `.github/actionlint.yaml` | Fix it, or `# shellcheck disable=SCxxxx reason` for a script. Layered by `central-config` |
 | Opengrep | `// nosemgrep: <rule-id> reason` on the line | Prefer fixing; the rule id is in the summary table |
 | OSV | `osv-scanner.toml` with `[[IgnoredVulns]]`, `id` and `reason` | Read automatically |
 | TruffleHog | none | Verified secrets are live: rotate them |
@@ -1040,3 +1040,9 @@ against a digest stored in the workflow. Renovate does not move those: bump the 
 together by hand (the digest is `gh api repos/<owner>/<repo>/releases/latest --jq '.assets[] | select(.name == "<asset>") | .digest'`),
 and the Semgrep rules commit the same way. The self-test (`selftest.yml`) must be green before merging
 such a bump.
+
+## Central config
+
+Linter and scanner settings that apply to every repository live in `config/` of this repository,
+one file per tool, each exception with its reason in a comment. See `config/README.md` for the files,
+the layering rule and how to add an exception.

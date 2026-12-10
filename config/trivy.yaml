@@ -1,0 +1,10 @@
+# Org-wide Trivy settings. security.yml (Dockerfile scan) and actions/trivy-image read `severity`
+# from here; it is also a valid Trivy config file for a local `trivy --config config/trivy.yaml`.
+# The skipped directories are in scan-excludes.txt, the per-repository baseline of accepted findings
+# in the repository's .trivyignore (every entry needs a reason; the scan fails an entry without one).
+#
+# Only HIGH and CRITICAL fail a pull request; lower severities are noise for a base-image-sized
+# backlog. Keep the keys flat so the workflows can read them without a YAML parser.
+severity:
+  - HIGH
+  - CRITICAL

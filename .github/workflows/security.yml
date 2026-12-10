@@ -119,6 +119,14 @@ jobs:
           binary: shellcheck-v${{ env.SHELLCHECK_VERSION }}/shellcheck
           archive: tar.xz
 
+      # config/ of ecleangg/.github at this workflow's own commit ($/), layered with the repository's
+      # optional .github/actionlint.yaml and .github/zizmor.yml; see config/README.md.
+      - name: Load the central config
+        id: central
+        uses: $/.github/actions/central-config
+        with:
+          path: ${{ inputs.path }}
+
       - name: Install actionlint
         run: |
           set -euo pipefail
@@ -149,6 +157,7 @@ jobs:
         id: run
         env:
           SCAN_PATH: ${{ inputs.path }}
+          ACTIONLINT_CONFIG: ${{ steps.central.outputs.actionlint }}
         run: |
           set +e -uo pipefail
           cd "$SCAN_PATH"
@@ -162,22 +171,14 @@ jobs:
           # -no-color keeps the log free of escape codes; the JSON feeds the summary table.
           mapfile -t files < <(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | sort)
           if [ "${#files[@]}" -gt 0 ]; then
-            # Generally available workflow syntax actionlint does not know yet (1.7.12): concurrency
-            # `queue`, `cache-mode`, background and parallel steps, and `$/` self-repository `uses`.
-            # Only those messages are ignored; drop each pattern once actionlint supports the key. A
-            # `wait`/`parallel` step has no `run` or `uses`, hence the fourth; a step that really lacks
-            # both is still rejected by GitHub when the workflow is loaded.
-            actionlint -no-color -format '{{json .}}' \
-              -ignore 'unexpected key "queue" for "concurrency" section' \
-              -ignore 'unexpected key "cache-mode" for ".+" section' \
-              -ignore 'unexpected key "(background|wait|wait-all|cancel|parallel)" for ".+" section' \
-              -ignore 'step must run script with "run" section or run action with "uses" section' \
-              -ignore 'specifying action "\$/[^"]+" in invalid format because ref is missing' \
-              "${files[@]}" > "$RUNNER_TEMP/actionlint.json"
+            # The exceptions (workflow syntax this actionlint does not know yet, runner labels) are in
+            # config/actionlint.yaml of ecleangg/.github, each with its reason.
+            actionlint -no-color -config-file "$ACTIONLINT_CONFIG" -format '{{json .}}' "${files[@]}" > "$RUNNER_TEMP/actionlint.json"
             echo "actionlint exit code $?"
           fi
 
-      # zizmor reads <path>/.github/zizmor.yml itself; offline audits need no token. The action has no
+      # zizmor reads the merged central config (--config: it discovers no file of its own); offline
+      # audits need no token. The action has no
       # JSON output: `annotations` writes GitHub workflow commands (high: error, medium and low:
       # warning, informational: notice) to $RUNNER_TEMP/zizmor, which the gate parses. zizmor exits
       # non-zero on any finding, so the step may fail; the gate tells a finding from a tool error.
@@ -188,6 +189,7 @@ jobs:
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           inputs: ${{ inputs.path }}/.github
+          config: ${{ steps.central.outputs.zizmor }}
           version: 1.33.1
           online-audits: "false"
           advanced-security: "false"
@@ -562,6 +564,12 @@ jobs:
             javascript
           persist-credentials: false
 
+      # Directories every scanner skips and (trivy) the severities that count: config/ of
+      # ecleangg/.github at this workflow's own commit ($/); see config/README.md.
+      - name: Load the central config
+        id: central
+        uses: $/.github/actions/central-config
+
       - name: Install Opengrep
         run: |
           set -euo pipefail
@@ -620,6 +628,7 @@ jobs:
       - name: Scan head and base
         env:
           SCAN_PATH: ${{ inputs.path }}
+          CENTRAL_EXCLUDES: ${{ steps.central.outputs.excludes }}
           EXCLUDE: ${{ inputs.exclude }}
           COMPARE: ${{ steps.base.outputs.compare }}
         run: |
@@ -627,8 +636,11 @@ jobs:
           rules="$GITHUB_WORKSPACE/.opengrep-rules"
           scan() { # scan <root> <name>
             local root="$1" name="$2" rc=0
-            local -a ex=(--exclude node_modules --exclude dist --exclude build --exclude .svelte-kit --exclude target --exclude .git --exclude .opengrep-rules)
-            while IFS= read -r d; do [ -n "$d" ] && ex+=(--exclude "$d"); done <<< "$EXCLUDE"
+            # Skipped: the rules checkout and .git, the directories every scanner skips
+            # (config/scan-excludes.txt) and the caller's `exclude`.
+            local nl=$'\n'
+            local -a ex=(--exclude .git --exclude .opengrep-rules)
+            while IFS= read -r d; do [ -n "$d" ] && ex+=(--exclude "$d"); done <<< "${CENTRAL_EXCLUDES//,/$nl}$nl$EXCLUDE"
             # --x-ignore-semgrepignore-files: the default ignore list skips tests/ and similar;
             # the excludes above are the only ones that apply. Opengrep has no telemetry and no
             # --metrics flag.
@@ -731,6 +743,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Directories every scanner skips and (trivy) the severities that count: config/ of
+      # ecleangg/.github at this workflow's own commit ($/); see config/README.md.
+      - name: Load the central config
+        id: central
+        uses: $/.github/actions/central-config
+
       - name: Resolve the comparison base
         id: base
         env:
@@ -763,6 +781,7 @@ jobs:
         env:
           SCAN_PATH: ${{ inputs.path }}
           EXCLUDE: ${{ inputs.exclude }}
+          CENTRAL_EXCLUDES: ${{ steps.central.outputs.excludes }}
         run: |
           set -euo pipefail
           ignore=""
@@ -775,7 +794,7 @@ jobs:
               { if (prev != "c" && $0 !~ /#/) { printf "::error file=.trivyignore,line=%d::Entry without a reason; add a comment above it\n", NR; bad = 1 } prev = "" }
               END { exit bad }' "$ignore"
           fi
-          skip="node_modules,dist,build,.svelte-kit,target"
+          skip="$CENTRAL_EXCLUDES"
           while IFS= read -r d; do [ -n "$d" ] && skip="$skip,$d"; done <<< "$EXCLUDE"
           echo "ignore=$ignore" >> "$GITHUB_OUTPUT"
           echo "skip-dirs=$skip" >> "$GITHUB_OUTPUT"
@@ -805,7 +824,7 @@ jobs:
           version: v${{ env.TRIVY_VERSION }}
           scan-type: config
           scan-ref: ${{ github.workspace }}/${{ inputs.path }}
-          severity: HIGH,CRITICAL
+          severity: ${{ steps.central.outputs.trivy-severity }}
           format: json
           output: ${{ runner.temp }}/trivy-head.json
           skip-dirs: ${{ steps.args.outputs.skip-dirs }}
@@ -823,7 +842,7 @@ jobs:
           version: v${{ env.TRIVY_VERSION }}
           scan-type: config
           scan-ref: ${{ runner.temp }}/base/${{ inputs.path }}
-          severity: HIGH,CRITICAL
+          severity: ${{ steps.central.outputs.trivy-severity }}
           format: json
           output: ${{ runner.temp }}/trivy-base.json
           skip-dirs: ${{ steps.args.outputs.skip-dirs }}
