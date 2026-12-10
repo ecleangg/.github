@@ -175,6 +175,50 @@ jobs:
           [ "$REMOTE_BACKEND" = remote ] && [ "$REMOTE_HIT" = true ]
           [ "$(cat out/marker)" = "$GITHUB_RUN_ID" ]
 
+  toolchains:
+    name: Toolchain setup actions
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version-file: tests/fixtures/toolchains/go.mod
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version-file: tests/fixtures/toolchains/.node-version
+      - uses: ./.github/actions/setup-rust
+        with:
+          working-directory: tests/fixtures/toolchains
+      - uses: ./.github/actions/setup-uv
+        with:
+          working-directory: tests/fixtures/toolchains
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: tests/fixtures/toolchains/.bun-version
+      - uses: ./.github/actions/bun-pin
+        with:
+          version-file: tests/fixtures/toolchains/.bun-version
+      - uses: ./.github/actions/install-tool
+        with:
+          name: shellcheck
+          version: 0.12.0
+          url-amd64: https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          sha256-amd64: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+          binary: shellcheck-v0.12.0/shellcheck
+          archive: tar.xz
+      - name: Versions
+        run: |
+          test "$(go env GOVERSION)" = go1.25.4
+          test "$(node --version)" = v26.15.0
+          case "$(cd tests/fixtures/toolchains && rustc --version)" in "rustc 1.90.0 "*) ;; *) exit 1 ;; esac
+          uv --version
+          test "$(bun --version)" = 1.4.5
+          grep -qx 'version: 0.12.0' <<< "$(shellcheck --version)"
+
   gate:
     name: PR gate
     permissions:
@@ -522,7 +566,7 @@ jobs:
 
   selftest:
     name: Self-test
-    needs: [parsers, package-prune, helpers, host-slot, local-cache, gate, assert-gate, security-self, security-clean, security-planted, assert-planted, coverage, sbom, image-scan, image-scheduled]
+    needs: [parsers, package-prune, helpers, toolchains, host-slot, local-cache, gate, assert-gate, security-self, security-clean, security-planted, assert-planted, coverage, sbom, image-scan, image-scheduled]
     # Drafts run only security-self's day-one checks.
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim

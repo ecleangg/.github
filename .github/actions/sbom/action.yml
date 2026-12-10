@@ -43,6 +43,23 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Lock the tool cache (Node.js)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: node-26.15.0
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" acquire
+    - name: Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.15.0 # renovate: datasource=node-version depName=node
+        package-manager-cache: false
+    - name: Release the lock (Node.js)
+      if: always() && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: node-26.15.0
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" release
     - name: Check the inputs
       shell: bash
       env:

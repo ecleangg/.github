@@ -6,9 +6,9 @@
 #   every package importing them, directly or not ($PACKAGES; empty when no Go package changed).
 #   Pushes, schedules, manual runs and pull requests touching go.mod, go.sum or tool configuration
 #   check ./... .
-# - Go comes from the runner (the self-hosted runners have the distro's Go with GOTOOLCHAIN=auto,
-#   which fetches the go.mod version into the shared module cache); GitHub-hosted runners use
-#   actions/setup-go. Build and module caches are on the self-hosted runner's disk already.
+# - Go is the version go.mod pins (its `toolchain` line, else `go`), #   actions/setup-go in this repository: the self-hosted runners keep it in their persistent tool
+#   cache (installed under a lock), GitHub-hosted runners use the setup action's own cache. The
+#   runners have no Go of their own. Build and module caches are on the self-hosted runner's disk.
 name: Go CI
 
 on:
@@ -113,9 +113,8 @@ jobs:
           mode: lookup
           kind: go-ci
           variant: ${{ inputs.working-directory }}|${{ inputs.env }}|${{ inputs.tools }}
-      - name: Set up Go (GitHub-hosted runners)
-        if: runner.environment == 'github-hosted'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Set up Go
+        uses: $/.github/actions/setup-go
         with:
           go-version-file: ${{ inputs.working-directory }}/go.mod
       - name: Export env and the affected packages
@@ -130,13 +129,6 @@ jobs:
           RESULT_URL: ${{ steps.results.outputs.run-url }}
         run: |
           printf '%s\n' "$INPUT_ENV" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' >> "$GITHUB_ENV" || true
-          # On the self-hosted runners GOTOOLCHAIN=auto only upgrades; pin go.mod's exact toolchain
-          # (fetched once into the shared module cache) when it names one.
-          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            # `go mod edit -json` gives Toolchain as a string ("go1.25.4") on current Go, as an object before.
-            pin="$(go mod edit -json | jq -r 'if (.Toolchain | type) == "object" then .Toolchain.Name elif (.Toolchain | type) == "string" then .Toolchain elif (.Go // "" | test("^[0-9]+[.][0-9]+[.][0-9]+$")) then "go" + .Go else empty end')"
-            if [ -n "$pin" ]; then export GOTOOLCHAIN="$pin"; echo "GOTOOLCHAIN=$pin" >> "$GITHUB_ENV"; fi
-          fi
           go version
           code="$(jq -r '.code // true' <<< "$MATCHES")"
           if [ "$code" = true ] && [ "$REUSE" = true ]; then
@@ -224,6 +216,11 @@ jobs:
           DATABASE_URL: ${{ steps.postgres.outputs.url }}
           CMD: ${{ inputs.extra }}
         run: bash -euo pipefail -c "$CMD"
+      - name: Node.js (helper scripts)
+        if: ${{ !cancelled() && steps.run.outputs.code == 'true' && inputs.coverage-file != '' }}
+        uses: $/.github/actions/setup-node
+        with:
+          version: "26.15.0" # renovate: datasource=node-version depName=node
       - name: Coverage summary
         if: ${{ !cancelled() && steps.run.outputs.code == 'true' && inputs.coverage-file != '' && hashFiles(format('{0}/{1}', inputs.working-directory, inputs.coverage-file)) != '' }}
         uses: $/.github/actions/coverage-summary

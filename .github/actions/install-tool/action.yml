@@ -1,0 +1,102 @@
+name: Install tool
+description: >-
+  A CLI release binary or archive at a pinned version, checksum-verified, kept in the runner's tool
+  cache (persistent on the self-hosted runners, so a hit costs about a second) and put on PATH. The
+  install runs under the tool lock and is published with an atomic rename plus the tool cache's
+  `.complete` marker, so concurrent first installs never see half a tool. Pass the version and
+  checksums from env lines Renovate bumps (see default.json). For tools taiki-e/install-action
+  knows and that need no persistent cache, use that instead. See docs/ci-standard.md.
+inputs:
+  name:
+    description: "Tool name (the tool cache directory)"
+    required: true
+  version:
+    description: "Version, as in the download URLs"
+    required: true
+  url-amd64:
+    description: "Download URL on x64"
+    required: true
+  sha256-amd64:
+    description: "SHA-256 of that download"
+    required: true
+  url-arm64:
+    description: "Download URL on arm64; empty: the tool is x64 only"
+    required: false
+    default: ""
+  sha256-arm64:
+    description: "SHA-256 of the arm64 download"
+    required: false
+    default: ""
+  binary:
+    description: "Path of the executable inside the archive (or the file name when the download is the executable itself)"
+    required: true
+  archive:
+    description: "tar.gz, tar.xz, zip or none (the download is the executable)"
+    required: false
+    default: tar.gz
+runs:
+  using: composite
+  steps:
+    - name: Resolve the cache directory
+      id: dir
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        case "$RUNNER_ARCH" in X64) arch=x64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported RUNNER_ARCH $RUNNER_ARCH"; exit 1 ;; esac
+        root="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP/toolcache}"
+        echo "arch=$arch" >> "$GITHUB_OUTPUT"
+        echo "dir=$root/$NAME/$VERSION/$arch" >> "$GITHUB_OUTPUT"
+    - name: Take the lock
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: ${{ inputs.name }}-${{ inputs.version }}
+        DONE_MARKER: ${{ steps.dir.outputs.dir }}.complete
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" acquire
+    - name: Install
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        DIR: ${{ steps.dir.outputs.dir }}
+        ARCH: ${{ steps.dir.outputs.arch }}
+        URL_AMD64: ${{ inputs.url-amd64 }}
+        SHA_AMD64: ${{ inputs.sha256-amd64 }}
+        URL_ARM64: ${{ inputs.url-arm64 }}
+        SHA_ARM64: ${{ inputs.sha256-arm64 }}
+        BINARY: ${{ inputs.binary }}
+        ARCHIVE: ${{ inputs.archive }}
+      # The PATH entry is the tool cache directory of this tool and version.
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        if [ ! -f "$DIR.complete" ]; then
+          if [ "$ARCH" = x64 ]; then url="$URL_AMD64"; sha="$SHA_AMD64"; else url="$URL_ARM64"; sha="$SHA_ARM64"; fi
+          [ -n "$url" ] || { echo "::error::$NAME has no $ARCH build"; exit 1; }
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL --retry 3 -o "$tmp/dl" "$url"
+          echo "$sha  $tmp/dl" | sha256sum -c -
+          mkdir -p "$tmp/x"
+          case "$ARCHIVE" in
+            tar.gz) tar -xzf "$tmp/dl" -C "$tmp/x" ;;
+            tar.xz) tar -xJf "$tmp/dl" -C "$tmp/x" ;;
+            zip) unzip -q "$tmp/dl" -d "$tmp/x" ;;
+            none) install -m 0755 "$tmp/dl" "$tmp/x/$BINARY" ;;
+          esac
+          [ -f "$tmp/x/$BINARY" ] || { echo "::error::$BINARY is not in the $NAME download"; exit 1; }
+          mkdir -p "${DIR%/*}"
+          rm -rf "$DIR.new"
+          mkdir -p "$DIR.new/bin"
+          install -m 0755 "$tmp/x/$BINARY" "$DIR.new/bin/${BINARY##*/}"
+          rm -rf "$DIR"
+          mv "$DIR.new" "$DIR"
+          : > "$DIR.complete"
+        fi
+        echo "$DIR/bin" >> "$GITHUB_PATH"
+    - name: Release the lock
+      if: always() && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: ${{ inputs.name }}-${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" release

@@ -1,0 +1,52 @@
+name: Set up Go
+description: >-
+  Go at the version go.mod pins (its `toolchain` line, else `go`), from actions/setup-go. On the
+  self-hosted runners the tool cache is persistent, so a hit costs about a second; the first install
+  of a version runs under the tool lock because setup-go replaces the version's directory while
+  it extracts. GOTOOLCHAIN=local, so the pin is the only Go; the setup action's own cache is off
+  there (the runner's GOMODCACHE and GOCACHE are on its disk) and on GitHub-hosted runners. See
+  docs/ci-standard.md.
+inputs:
+  go-version-file:
+    description: "go.mod (or go.work), relative to the workspace"
+    required: false
+    default: go.mod
+runs:
+  using: composite
+  steps:
+    - name: Resolve the pinned version
+      id: pin
+      shell: bash
+      env:
+        GO_FILE: ${{ inputs.go-version-file }}
+      working-directory: ${{ github.workspace }}
+      run: |
+        # The version setup-go resolves: the toolchain line, else the go line (x.y becomes x.y.0's latest patch there).
+        v="$(sed -n 's/^toolchain[[:space:]]*go\([0-9][0-9.]*\).*/\1/p' "$GO_FILE" | head -n 1)"
+        [ -n "$v" ] || v="$(sed -n 's/^go[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$GO_FILE" | head -n 1)"
+        echo "version=$v" >> "$GITHUB_OUTPUT"
+        echo "marker=${RUNNER_TOOL_CACHE:-/nonexistent}/go/$v*/*.complete" >> "$GITHUB_OUTPUT"
+    - name: Lock the tool cache
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: go-${{ steps.pin.outputs.version }}
+        DONE_MARKER: ${{ steps.pin.outputs.marker }}
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" acquire
+    - name: Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ inputs.go-version-file }}
+        cache: ${{ runner.environment == 'github-hosted' }}
+    - name: Release the lock
+      if: always() && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: go-${{ steps.pin.outputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" release
+    - name: Pin the toolchain
+      shell: bash
+      run: |
+        # The pinned Go is the only one: no toolchain download behind setup-go's back.
+        echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+        GOTOOLCHAIN=local go version

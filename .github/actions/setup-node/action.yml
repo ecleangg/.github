@@ -1,0 +1,61 @@
+name: Set up Node.js
+description: >-
+  Node.js at the version a project pins (.node-version, .nvmrc, or package.json `engines.node`/Volta,
+  whatever actions/setup-node's node-version-file reads), from actions/setup-node. On the self-hosted
+  runners the tool cache is persistent (a hit costs about a second) and the first install of a
+  version runs under the tool lock. Without a pin file the `fallback-version` is used and a
+  warning asks for one. No package-manager cache: the runner's disk has them. See docs/ci-standard.md.
+inputs:
+  version:
+    description: "An exact version, instead of a pin file (for the helper scripts of the shared workflows)"
+    required: false
+    default: ""
+  node-version-file:
+    description: "Pin file, relative to the workspace"
+    required: false
+    default: .node-version
+  fallback-version:
+    description: "Version when the pin file is missing (an alias such as lts/* or a major)"
+    required: false
+    default: lts/*
+runs:
+  using: composite
+  steps:
+    - name: Resolve the pinned version
+      id: pin
+      shell: bash
+      env:
+        NODE_FILE: ${{ inputs.node-version-file }}
+        FALLBACK: ${{ inputs.fallback-version }}
+        EXACT: ${{ inputs.version }}
+      working-directory: ${{ github.workspace }}
+      run: |
+        if [ -n "$EXACT" ]; then
+          echo "file=" >> "$GITHUB_OUTPUT"
+          echo "key=$EXACT" >> "$GITHUB_OUTPUT"
+        elif [ -f "$NODE_FILE" ]; then
+          echo "file=$NODE_FILE" >> "$GITHUB_OUTPUT"
+          echo "key=$(tr -d ' v\r\n' < "$NODE_FILE" 2> /dev/null | tr -c 'A-Za-z0-9._-' _ | head -c 40)" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Node.js not pinned::$NODE_FILE is missing: using $FALLBACK. Pin the version in the repository so Renovate can bump it."
+          echo "file=" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf '%s' "$FALLBACK" | tr -c 'A-Za-z0-9._-' _)" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Lock the tool cache
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: node-${{ steps.pin.outputs.key }}
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" acquire
+    - name: Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: ${{ steps.pin.outputs.file }}
+        node-version: ${{ steps.pin.outputs.file == '' && (inputs.version || inputs.fallback-version) || '' }}
+        package-manager-cache: false
+    - name: Release the lock
+      if: always() && runner.environment == 'self-hosted'
+      shell: bash
+      env:
+        LOCK_NAME: node-${{ steps.pin.outputs.key }}
+      run: bash "$GITHUB_ACTION_PATH/../tool-lock/lock.sh" release

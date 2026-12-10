@@ -56,6 +56,10 @@ jobs:
             kv/data/ci/${{ github.event.repository.name }}/forgejo-registry username | REGISTRY_USERNAME ;
             kv/data/ci/${{ github.event.repository.name }}/forgejo-registry token | REGISTRY_TOKEN
 
+      - name: Node.js (helper scripts)
+        uses: $/.github/actions/setup-node
+        with:
+          version: "26.15.0" # renovate: datasource=node-version depName=node
       - name: Scan the image
         uses: ecleangg/.github/.github/actions/trivy-image@f59a1b7b9fd06a0216f6787eb772168c791cf2a8 # main
         with:
