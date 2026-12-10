@@ -260,7 +260,7 @@ jobs:
       # already passed), and its tool may be one of these: they don't persist between jobs.
       - name: Install cargo tools
         if: (steps.run.outputs.code == 'true' || inputs.audit != '') && inputs.tools != ''
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
           tool: ${{ inputs.tools }}
       - name: Bun version

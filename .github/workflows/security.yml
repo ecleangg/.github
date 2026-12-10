@@ -502,9 +502,9 @@ jobs:
     outputs:
       blocking: ${{ steps.gate.outputs.blocking }}
     env:
-      OPENGREP_VERSION: 2.0.0
-      OPENGREP_SHA256_AMD64: 37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0
-      OPENGREP_SHA256_ARM64: 6257b65423a744b704af2ff9beeb8f222c2f6925236af386b56b031d4c06d6d8
+      OPENGREP_VERSION: 2.1.0
+      OPENGREP_SHA256_AMD64: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
+      OPENGREP_SHA256_ARM64: 3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -740,7 +740,7 @@ jobs:
         env:
           TRIVY_MISCONFIG_SCANNERS: dockerfile
         with:
-          version: v0.76.2
+          version: v0.77.0
           scan-type: config
           scan-ref: ${{ github.workspace }}/${{ inputs.path }}
           severity: HIGH,CRITICAL
@@ -757,7 +757,7 @@ jobs:
         env:
           TRIVY_MISCONFIG_SCANNERS: dockerfile
         with:
-          version: v0.76.2
+          version: v0.77.0
           scan-type: config
           scan-ref: ${{ runner.temp }}/base/${{ inputs.path }}
           severity: HIGH,CRITICAL
