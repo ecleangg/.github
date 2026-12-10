@@ -1,0 +1,13 @@
+# Conventional Commits types a pull request title may use (pr-hygiene.yml). One per line. A caller
+# may narrow or replace the list with the workflow's `types` input.
+feat
+fix
+docs
+refactor
+perf
+test
+build
+ci
+chore
+# Reverting a merged pull request.
+revert

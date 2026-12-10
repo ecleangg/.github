@@ -1,0 +1,17 @@
+# Org-wide zizmor settings. security.yml loads this file with --config (see
+# .github/actions/central-config); run it locally with `zizmor --config config/zizmor.yml .`.
+# zizmor takes one config file and then discovers none, so central-config appends the `rules:`
+# a repository sets in its own .github/zizmor.yml, as long as the rule is not set here. A
+# single-line exception belongs inline: `# zizmor: ignore[rule] reason`.
+#
+# Every exception carries its reason. `rules:` stays the last key.
+rules:
+  dangerous-triggers:
+    ignore:
+      # The shared pr-comments.yml template (workflow-templates/pr-comments.yml) only relays the
+      # artifacts a pull request's own workflow uploaded to comments; it checks out and runs no
+      # pull request code, so workflow_run is safe here.
+      - pr-comments.yml
+      # The shared package-prune.yml template only reads and prunes the repository's packages after
+      # a workflow_run; it runs no pull request code.
+      - package-prune.yml

@@ -1,0 +1,14 @@
+# A workflow_run trigger in the shared pr-comments.yml template, which config/zizmor.yml excepts
+# (dangerous-triggers) by file name, so the clean fixtures only pass when the central zizmor config is
+# loaded. It runs no pull request code.
+name: PR comments
+on:
+  workflow_run:
+    workflows: [ok]
+    types: [completed]
+permissions: {}
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo relay

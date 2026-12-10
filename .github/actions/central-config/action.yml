@@ -1,0 +1,91 @@
+name: Central config
+description: >-
+  Resolves ecleangg/.github's config/ directory at the commit of the workflow that calls this action
+  (use it as `uses: $/.github/actions/central-config`, so a caller pinned to a commit of
+  ecleangg/.github gets the config of that same commit) and layers the repository's own optional
+  file on top of the actionlint and zizmor configs. See config/README.md.
+inputs:
+  path:
+    description: "Directory of the repository whose .github/actionlint.yaml and .github/zizmor.yml are layered on top, relative to the workspace"
+    required: false
+    default: "."
+outputs:
+  dir:
+    description: "The central config directory"
+    value: ${{ steps.resolve.outputs.dir }}
+  actionlint:
+    description: "actionlint config: config/actionlint.yaml plus the repository's paths: entries"
+    value: ${{ steps.resolve.outputs.actionlint }}
+  zizmor:
+    description: "zizmor config: config/zizmor.yml plus the repository's rules"
+    value: ${{ steps.resolve.outputs.zizmor }}
+  excludes:
+    description: "Directories every scanner skips (config/scan-excludes.txt), comma-separated"
+    value: ${{ steps.resolve.outputs.excludes }}
+  trivy-severity:
+    description: "Severities Trivy counts (config/trivy.yaml), comma-separated"
+    value: ${{ steps.resolve.outputs.trivy-severity }}
+  pr-title-types:
+    description: "Conventional Commits types a PR title may use (config/pr-title-types.txt), comma-separated"
+    value: ${{ steps.resolve.outputs.pr-title-types }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve and layer the config
+      id: resolve
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        REPO_PATH: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        # github.action_path is <repo>/.github/actions/central-config inside the downloaded copy of
+        # ecleangg/.github at the called workflow's commit.
+        central="$(cd "$ACTION_PATH/../../../config" && pwd)"
+        out="$RUNNER_TEMP/central-config"
+        mkdir -p "$out"
+        # Lines of a list file: comments and blank lines dropped, trailing comments cut.
+        list() { sed -e 's/[[:space:]]*#.*$//' -e '/^[[:space:]]*$/d' "$1" | paste -sd, -; }
+
+        # Layers the repository's own file under a top-level `section:` on top of the central file:
+        # its entries (children of the section at two-space indent) are appended, except those whose
+        # key the central file already sets (the central one wins, with a warning), and any other
+        # top-level section of the repository's file is dropped, also with a warning. The central
+        # file ends with `section:`, so appended entries land under it.
+        layer() {
+          local central_file="$1" local_file="$2" out_file="$3" section="$4"
+          [ -f "$local_file" ] || return 0
+          local keys
+          keys="$(awk -v s="$section:" '$0 == s { p = 1; next } /^[A-Za-z]/ { p = 0 } p && /^  [^ #]/ { sub(/[[:space:]]*#.*$/, ""); print }' "$central_file")"
+          awk -v s="$section:" -v keys="$keys" -v f="$local_file" '
+            BEGIN { n = split(keys, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") k[a[i]] = 1 }
+            $0 == s { p = 1; next }
+            /^[A-Za-z]/ { p = 0; print "::warning file=" f "::Ignored section " $0 " (set it in ecleangg/.github config/)" > "/dev/stderr"; next }
+            p && /^  [^ #]/ { key = $0; sub(/[[:space:]]*#.*$/, "", key); skip = (key in k); if (skip) print "::warning file=" f "::Ignored " key " (set in ecleangg/.github config/, which wins)" > "/dev/stderr" }
+            p && !skip { print }' "$local_file" >> "$out_file"
+        }
+
+        # actionlint takes one config file: the central one, plus the `paths:` entries of the
+        # repository's .github/actionlint.yaml for globs the central file does not use.
+        al="$out/actionlint.yaml"
+        cp "$central/actionlint.yaml" "$al"
+        layer "$central/actionlint.yaml" "$REPO_PATH/.github/actionlint.yaml" "$al" paths
+
+        # zizmor takes one config file (--config or ZIZMOR_CONFIG; it then discovers none): the
+        # central one, plus the repository's .github/zizmor.yml `rules:` the central file does not set.
+        zz="$out/zizmor.yml"
+        cp "$central/zizmor.yml" "$zz"
+        for f in "$REPO_PATH/.github/zizmor.yml" "$REPO_PATH/.github/zizmor.yaml"; do
+          layer "$central/zizmor.yml" "$f" "$zz" rules
+        done
+
+        {
+          echo "dir=$central"
+          echo "actionlint=$al"
+          echo "zizmor=$zz"
+          echo "excludes=$(list "$central/scan-excludes.txt")"
+          echo "trivy-severity=$(awk '/^severity:/ { p = 1; next } /^[^ #-]/ { p = 0 } p && /^[[:space:]]*-/ { gsub(/[ -]/, ""); printf "%s%s", s, $0; s = "," }' "$central/trivy.yaml")"
+          echo "pr-title-types=$(list "$central/pr-title-types.txt")"
+        } >> "$GITHUB_OUTPUT"
