@@ -33,7 +33,9 @@ runs:
         set -euo pipefail
         cargo_home="${CARGO_HOME:-$HOME/.cargo}"
         exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
-        export PATH="$cargo_home/bin:$PATH"
+        # Git Bash needs POSIX paths in PATH and Windows paths in GITHUB_PATH.
+        if [ "$RUNNER_OS" = Windows ]; then cargo_bin_posix="$(cygpath -u "$cargo_home")/bin"; cargo_bin_win="$(cygpath -w "$cargo_home")\\bin"; else cargo_bin_posix="$cargo_home/bin"; cargo_bin_win="$cargo_bin_posix"; fi
+        export PATH="$cargo_bin_posix:$PATH"
         if ! command -v rustup > /dev/null; then
           case "$RUNNER_OS-$RUNNER_ARCH" in
             Linux-X64) target=x86_64-unknown-linux-gnu ;;
@@ -54,22 +56,33 @@ runs:
             "$tmp/rustup-init$exe" -y --no-modify-path --profile minimal --default-toolchain none
           fi
         fi
-        echo "$cargo_home/bin" >> "$GITHUB_PATH"
-        echo "hash=$(cat rust-toolchain.toml rust-toolchain 2> /dev/null | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
-        rustup --version 2> /dev/null | head -n 1
+        echo "$cargo_bin_win" >> "$GITHUB_PATH"
+        # rustup looks for the pin in this directory and above; so do we, up to the workspace root.
+        d="$PWD"; pin=""
+        while :; do
+          for f in rust-toolchain.toml rust-toolchain; do [ -f "$d/$f" ] && { pin="$d/$f"; break 2; }; done
+          [ "$d" != "$(cd "$GITHUB_WORKSPACE" && pwd)" ] && [ "$d" != / ] || break
+          d="$(dirname "$d")"
+        done
+        echo "hash=$( { [ -n "$pin" ] && cat "$pin"; } | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        echo "pin=$pin" >> "$GITHUB_OUTPUT"
+        rustup --version 2> /dev/null | head -n 1 || true
       working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
     - name: Toolchain
       shell: bash
       env:
         FALLBACK: ${{ inputs.fallback-toolchain }}
+        PIN: ${{ steps.rustup.outputs.pin }}
         LOCK_NAME: rust-${{ steps.rustup.outputs.hash }}
       working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
       # RUSTUP_TOOLCHAIN is set only for a project without a pin.
       run: | # zizmor: ignore[github-env]
         set -euo pipefail
-        export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+        cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+        if [ "$RUNNER_OS" = Windows ]; then cargo_home="$(cygpath -u "$cargo_home")"; fi
+        export PATH="$cargo_home/bin:$PATH"
         install="rustup toolchain install"
-        if [ ! -f rust-toolchain.toml ] && [ ! -f rust-toolchain ]; then
+        if [ -z "$PIN" ]; then
           echo "::warning title=Rust not pinned::No rust-toolchain.toml: using $FALLBACK. Pin the toolchain in the repository so Renovate can bump it."
           export RUSTUP_TOOLCHAIN="$FALLBACK"
           echo "RUSTUP_TOOLCHAIN=$FALLBACK" >> "$GITHUB_ENV"
