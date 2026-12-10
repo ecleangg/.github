@@ -520,6 +520,10 @@ jobs:
           repository: semgrep/semgrep-rules
           ref: 16b9e6d45f10649f6a531ec4838ed9924372c3bc
           path: .opengrep-rules
+          fetch-depth: 1
+          sparse-checkout: |
+            typescript
+            javascript
           persist-credentials: false
 
       - name: Install Opengrep
