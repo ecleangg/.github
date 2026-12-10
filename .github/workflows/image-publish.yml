@@ -257,21 +257,31 @@ jobs:
             if [ -n "$FORGEJO_TOKEN" ]; then echo "forgejo_packages_token=$FORGEJO_TOKEN"; fi
             echo "ECLEAN_EOF"
           } >> "$GITHUB_OUTPUT"
-          # BuildKit's layer cache: on the self-hosted runners the Docker daemon's own BuildKit (buildx
-          # `docker` driver) keeps it, bounded by the daemon's builder GC, so there is nothing to
-          # import, export or swap. GitHub-hosted runners use the Actions cache, written only from the
-          # default branch (a pull request's cache is private to it, and main reads only its own).
+          # BuildKit's layer cache. Push-by-digest needs a docker-container builder (the Docker daemon's
+          # own `docker` driver rejects it). On the self-hosted runners that builder is one named, kept
+          # BuildKit container per host (below): its cache persists across jobs and branches and is
+          # bounded by BuildKit's own GC, so there is nothing to import or export. GitHub-hosted runners
+          # get a fresh builder per job and use the Actions cache, written only from the default branch
+          # (a pull request's cache is private to it, and main reads only its own).
           scope="${CACHE_SCOPE:-${GITHUB_REPOSITORY#*/}}"
           if [ "$SELF_HOSTED" = true ]; then
-            echo "driver=docker" >> "$GITHUB_OUTPUT"
+            echo "builder=eclean-ci" >> "$GITHUB_OUTPUT"
           else
-            echo "driver=docker-container" >> "$GITHUB_OUTPUT"
             echo "cache-from=type=gha,scope=$scope" >> "$GITHUB_OUTPUT"
             if [ "$WRITE" = true ]; then echo "cache-to=type=gha,scope=$scope,mode=max" >> "$GITHUB_OUTPUT"; fi
           fi
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver: ${{ steps.name.outputs.driver }}
+      - name: Self-hosted BuildKit builder
+        if: steps.name.outputs.builder != ''
+        env:
+          BUILDER: ${{ steps.name.outputs.builder }}
+        run: |
+          # Created once per host; another job may create it at the same moment.
+          docker buildx inspect "$BUILDER" > /dev/null 2>&1 \
+            || docker buildx create --name "$BUILDER" --driver docker-container > /dev/null 2>&1 \
+            || true
+          docker buildx inspect --bootstrap "$BUILDER" > /dev/null
+      - if: steps.name.outputs.builder == ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ inputs.registry }}
@@ -311,9 +321,8 @@ jobs:
       # One build, pushed by digest and untagged (`tags` would turn it into a tagged push, which
       # push-by-digest rejects), with SLSA v1 provenance asked for by version so its layout never depends
       # on the builder's default, and the SBOM from a pinned scanner.
-      # unpack=false: the Docker daemon's BuildKit (the `docker` driver on the self-hosted runners)
-      # unpacks into its image store by default, which it refuses together with rewrite-timestamp; the
-      # pushed digest is the same either way. Layers are recompressed to the chosen algorithm (OCI media
+      # unpack=false: BuildKit unpacks into an image store by default, which it refuses together with
+      # rewrite-timestamp; the pushed digest is the same either way. Layers are recompressed to the chosen algorithm (OCI media
       # types, which zstd needs) so the push is the same size whatever the build cache holds.
       - name: Build and push by digest
         id: push
@@ -323,6 +332,7 @@ jobs:
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
           build-args: ${{ steps.commit.outputs.build-args }}
+          builder: ${{ steps.name.outputs.builder }}
           platforms: linux/amd64
           # Base images are digest-pinned where they can be; pull anyway so a moved tag is noticed.
           pull: true
