@@ -19,4 +19,4 @@ jobs:
       actions: read
       id-token: write
       pull-requests: write # only for the fallback to the workflow token
-    uses: ecleangg/.github/.github/workflows/pr-comments.yml@37ece5693f054034db136a3ddde8b866af064113 # main
+    uses: ecleangg/.github/.github/workflows/pr-comments.yml@d4fc6e6b5810f38d2f06b615b7f8014ebb59140e # main
