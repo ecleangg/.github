@@ -68,7 +68,7 @@ on:
         type: boolean
         default: false
       forgejo-npm:
-        description: "Read @ecleangg packages from our Forgejo registry: log in to OpenBao (role ci-npm-read) and pass its read-only token as the BuildKit secret `forgejo_packages_token`. Needs `id-token: write`. The forgejo_packages_token secret, when passed, takes its place"
+        description: "Authenticate to OpenBao (role ci-npm-read) and pass the read-only Forgejo npm token as BuildKit secret `forgejo_packages_token`. Requires `id-token: write`. Overridden when the forgejo_packages_token secret is passed"
         type: boolean
         default: false
       ref:
@@ -128,7 +128,7 @@ on:
         type: string
         default: ""
       concurrency-group:
-        description: "Concurrency group replacing the default (one per repository and ref); runs queue and are never cancelled"
+        description: "Concurrency group replacing the default (one per repository and ref); runs queue and are never canceled"
         type: string
         default: ""
       heavy-slots:
@@ -166,8 +166,8 @@ jobs:
     name: Build, scan and publish image
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # One publish at a time per repository and ref (or the caller's group), queued, never cancelled: a
-    # cancelled run could leave a pushed digest untagged or unsigned.
+    # One publish at a time per repository and ref (or the caller's group), queued and never canceled:
+    # a canceled run could leave a pushed digest untagged or unsigned.
     concurrency:
       group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('image-publish-{0}-{1}', github.repository, github.ref) }}
       queue: max

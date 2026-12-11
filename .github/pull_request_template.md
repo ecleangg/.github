@@ -1,27 +1,27 @@
 ## What changed
 
-Say what the change does and why it is needed.
+Describe what this change does and why it is needed.
 
 ## Verification
 
-How did you check this works? List the commands you ran, tests you added, or manual steps. Write "n/a" if nothing needs checking.
+List the commands you ran, tests you added, or manual checks you performed. Write `n/a` if nothing needs verification.
 
 ## Breaking changes
 
-Any change to existing behavior, and how to migrate. Write "none" if there is none.
+Note any change to existing behavior and how callers should migrate. Write `none` if there are no breaking changes.
 
 ## Related issues
 
-Link issues this closes, for example "Fixes #123".
+Link issues this PR closes (for example, `Fixes #123`).
 
 ## Analytics
 
-Skip this section if the PR adds, renames or removes no analytics event.
+Skip this section if this PR does not add, rename, or remove an analytics event.
 
-- What decision does this event inform, and which card shows it?
-- Is the event in `analytics/tracking-plan.yml` (question, decision, card, owner)? Run the repo's sync script and commit the generated files.
-- Does it carry any personal data? A `pii: true` property needs a consent key.
+- What decision does this event inform, and which card displays it?
+- Is the event listed in `analytics/tracking-plan.yml` (question, decision, card, owner)? Run the repo's sync script and commit the generated files.
+- Does it carry personal data? Any `pii: true` property requires a consent key.
 
 ## Notes
 
-Screenshots, deployment notes or anything else that helps review.
+Screenshots, rollout notes, or anything else that helps reviewers.
