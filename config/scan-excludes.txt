@@ -1,11 +1,10 @@
-# Directories the scanners skip in every repository: Opengrep and the Trivy Dockerfile scan read this
-# list (security.yml), added to the caller's `exclude` input. One directory name per line, relative
-# to the scanned path, a reason as a comment. Dependencies and build output are not our code; a
-# vulnerable dependency is the job of OSV-Scanner and the native audits, not of a SAST or config scan.
+# Directories skipped by Opengrep and Trivy Dockerfile scans (security.yml), combined with the
+# caller's `exclude` input. One path per line relative to the scanned root, with a comment explaining
+# why. Dependencies and build outputs are covered by OSV-Scanner and native audits, not SAST/config scans.
 
 # Installed dependencies (JavaScript).
 node_modules
-# Build output (Vite, bundlers, Go and Python builds).
+# Build output (Vite, bundlers, Go, and Python builds).
 dist
 build
 # SvelteKit build and generated type output.

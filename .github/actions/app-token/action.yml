@@ -1,12 +1,10 @@
 name: eclean CI app token
 description: >-
-  A short-lived token of the eclean CI GitHub App for the current repository, so comments, labels
-  and issue or pull request changes come from eclean-ci[bot]. The app's private key is read from
-  OpenBao with the job's OIDC token (the job needs `id-token: write`, and must run from the default
-  branch: the OpenBao role is bound to `refs/heads/main`). Until the repository has an OpenBao role,
-  or the app the requested permission, it falls back to the workflow token and says so in the job
-  summary. This copy is for the public `.github` repository, whose workflows run in private
-  repositories; the private `.github-private` repository has its own, richer one.
+  Mint a short-lived token for the eclean CI GitHub App so comments, labels, and issue or PR updates
+  run as eclean-ci[bot]. Fetches the app's private key from OpenBao using the job's OIDC token
+  (requires `id-token: write` on the default branch, since the OpenBao role is bound to
+  `refs/heads/main`). Falls back to the workflow token with a warning in the job summary if the
+  OpenBao role or app permissions are missing.
 inputs:
   permissions:
     description: "Newline-separated `name: level` app permissions (issues, pull-requests, contents, actions, packages), e.g. `pull-requests: write`"
@@ -83,11 +81,11 @@ runs:
         permission-issues: ${{ steps.names.outputs.permission-issues }}
         permission-packages: ${{ steps.names.outputs.permission-packages }}
         permission-actions: ${{ steps.names.outputs.permission-actions }}
-    - name: Say which identity acts
+    - name: Report fallback identity
       if: steps.app.outputs.token == ''
       shell: bash
       env:
         ROLE: ${{ steps.names.outputs.role }}
       run: |
-        echo "::warning title=eclean CI app::No app token (OpenBao role $ROLE or the app's permissions are missing, or this is not a run from the default branch); using the workflow token, so this acts as github-actions[bot]."
-        echo "Acting as github-actions[bot]: no eclean CI app token for OpenBao role \`$ROLE\`." >> "$GITHUB_STEP_SUMMARY"
+        echo "::warning title=eclean CI app::No app token (OpenBao role $ROLE or app permissions missing, or not running on the default branch); falling back to the workflow token (github-actions[bot])."
+        echo "Using github-actions[bot]: no eclean CI app token for OpenBao role \`$ROLE\`." >> "$GITHUB_STEP_SUMMARY"

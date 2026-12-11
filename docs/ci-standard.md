@@ -1,49 +1,31 @@
 # CI standard
 
-How CI is shared across the ecleangg repos. The building blocks live in this repository
-(`ecleangg/.github`) and are public so private repos on the Free plan can call them. Workflows that
-hold deploy credentials live in the private `ecleangg/.github-private`. Nothing is uploaded to
-code scanning (private repos cannot use it); every result is a markdown table in the job summary plus
-the job's exit code.
+Shared CI architecture, policies, and workflow reference for ecleangg repositories. Reusable workflows and composite actions live in this public repository (`ecleangg/.github`) so private repos on the Free plan can call them. Workflows that hold deploy credentials live in the private `ecleangg/.github-private`. Nothing uploads to GitHub Code Scanning (private repos on the Free plan cannot use it); every check writes a Markdown summary table and reports status through its exit code.
 
 ## Runners
 
-Placement follows the repository: a public repository runs on GitHub-hosted runners, a private one on the
-self-hosted pools (prd-ams-ci-01 Linux, prd-ams-ci-02 Windows). Every workflow takes a `runs-on` input: a
-runner label (`ubuntu-24.04`) or a JSON array of labels. Left empty, a shared workflow picks by
-`github.event.repository.private`: `ubuntu-slim` for a light job (gate, hygiene, comments, repo-health,
-package-prune, scheduled image scan, every `security` job), `ubuntu-24.04` for the rest, in a public
-repository; the self-hosted pool in a private one (or when the event carries no repository).
+Runner placement follows repository visibility: public repositories run on GitHub-hosted runners, and private repositories run on self-hosted Linux or Windows pools. Every workflow accepts a `runs-on` input (a runner label such as `ubuntu-24.04` or a JSON array of labels). When left empty, each shared workflow selects a runner based on `github.event.repository.private`:
+
+- **Public repo:** `ubuntu-slim` for light jobs (`pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `package-prune`, `trivy-image-scheduled`, and all `security` jobs), `ubuntu-24.04` for everything else.
+- **Private repo (or events without repository context):** the self-hosted Linux pool.
 
 | Pool | Labels | Use |
 | --- | --- | --- |
-| Linux | `["self-hosted","Linux","X64"]` (default) | Everything. Five ephemeral just-in-time CI runners on one x64 host (prd-ams-ci-01), plus a sixth that is deploy-only (see [Deploy runner](#deploy-runner)) |
-| Linux heavy | `["self-hosted","Linux","X64","heavy"]` | Builds, tests, E2E, image builds: 2 runners. Opt-in, see [Runner pools](#runner-pools) |
-| Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, aggregators: 3 runners. Opt-in |
-| Windows | `["self-hosted","Windows","X64"]` | Windows-only work that needs no secrets |
-| GitHub-hosted | `ubuntu-24.04`, `ubuntu-slim` | Public repos: the self-hosted groups do not serve them. This repository's own self-test runs on `ubuntu-slim` |
+| Linux | `["self-hosted","Linux","X64"]` (default) | General CI on ephemeral just-in-time Linux runners; deploys use a separate runner (see [Deploy runner](#deploy-runner)) |
+| Linux heavy | `["self-hosted","Linux","X64","heavy"]` | Builds, tests, E2E, and container image builds (opt-in; see [Runner pools](#runner-pools)) |
+| Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, and aggregators (opt-in) |
+| Windows | `["self-hosted","Windows","X64"]` | Windows-only jobs that require no secrets |
+| GitHub-hosted | `ubuntu-24.04`, `ubuntu-slim` | Public repos (self-hosted pools do not serve them); this repo's self-test runs on `ubuntu-slim` |
 
-Rules for the choice:
+Placement rules:
 
-- Public repository: always GitHub-hosted.
-- Private repository: always self-hosted, except a tiny scheduled job (seconds, at most once or twice a
-  week) that needs no secret and no private host (`git.eclean.gg`, `secret.eclean.gg`, `10.x`): that may
-  use `ubuntu-slim`. The eclean CI app token reads OpenBao on `secret.eclean.gg`, so a job that mints it
-  stays self-hosted.
-- `ubuntu-slim` for quick jobs where it works: 1 vCPU, 5 GB RAM, 15 minutes at most, and it runs in an
-  unprivileged container, so there is no Docker daemon, no `container:` or service containers and no
-  privileged operations. It has git, gh, jq, curl, Node and Python; no Bun or Go. Public repositories pay
-  nothing for it; private ones draw on the included minutes (about $0.002 a minute after them).
-  Anything that builds or runs images, installs toolchains, or can pass 15 minutes takes `ubuntu-24.04`.
+- **Public repositories:** Always use GitHub-hosted runners.
+- **Private repositories:** Always use self-hosted runners, except for short scheduled jobs (seconds, once or twice a week) that need no secrets and no access to private network hosts. Jobs that mint the eclean CI app token or read OpenBao must stay self-hosted.
+- **`ubuntu-slim`:** Use for fast, lightweight jobs (1 vCPU, 5 GB RAM, 15-minute cap). It runs in an unprivileged container with `git`, `gh`, `jq`, `curl`, Node, and Python, but no Docker daemon, no service containers, and no Bun or Go. Public repos pay nothing; private repos use included minutes (roughly $0.002/min after). Use `ubuntu-24.04` for Docker builds, toolchain installs, or jobs that may exceed 15 minutes.
 
-The Linux lanes share persistent caches on the host: cargo, rustup, sccache, bun, npm, go, uv, the
-runner tool cache, Playwright browsers, and `CI_LOCAL_CACHE` (used by `actions/local-cache`).
+Self-hosted Linux runners share persistent host-level caches for Cargo, rustup, sccache, Bun, npm, Go, uv, the runner tool cache, Playwright browsers, and `CI_LOCAL_CACHE` (used by `actions/local-cache`).
 
-The runners carry only the OS layer: gh, jq, Python 3, curl and unzip, a C toolchain, CMake, Clang, Docker with
-buildx, Playwright system libraries, sccache, and the caches above. They have no Go, Node.js, Bun, Rust,
-uv or CLI tool of their own: the shared workflows set each one up per job (see
-[Toolchains and tools](#toolchains-and-tools)), the same way on GitHub-hosted runners, which public
-repositories always use.
+Runners ship with only base OS tools (`gh`, `jq`, Python 3, `curl`, `unzip`, a C toolchain, CMake, Clang, Docker with buildx, Playwright system libraries, `sccache`, and the caches above). Language toolchains (Go, Node.js, Bun, Rust, uv) and CLI scanners are installed per job by the shared workflows (see [Toolchains and tools](#toolchains-and-tools)), matching how GitHub-hosted runners work.
 
 ### Toolchains and tools
 
@@ -75,54 +57,32 @@ same cache.
 
 ### Runner pools
 
-prd-ams-ci-01 splits its five CI runners into 2 `heavy` and 3 `light` (playbooks `github_runner_pools`), so
-a gate or a lint never waits behind a build. Every runner also keeps `self-hosted`, `Linux` and `X64`, so
-workflows asking only for those still run on any of them. The shared workflows pick a pool per job when
-`runs-on` is left empty (its default):
+Self-hosted Linux runners are split into `heavy` and `light` pools so gates and linters never wait behind builds. Every runner also keeps the base `self-hosted`, `Linux`, and `X64` labels, so workflows requesting only those still run anywhere. When `runs-on` is empty, shared workflows route jobs by pool:
 
 | Pool | Jobs |
 | --- | --- |
 | `heavy` | `rust-ci`, `docker-build`, `verify`; `bun-ci` `verify` when `playwright-browsers` is set; `go-ci` when `postgres` is set |
 | `light` | `pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `package-prune`, `trivy-image-scheduled`, every `security` job; `bun-ci` (`verify` without Playwright, and `build`) and `go-ci` without `postgres` |
 
-The routing is **off** until the variable `CI_RUNNER_POOLS` is `on` (repository or org variable); off, every
-job asks for `["self-hosted","Linux","X64"]` as before. A caller's own `runs-on` always wins: a JSON array,
-a hosted label, or the Windows pool is used as given. Jobs defined in a caller's own workflow (a `changes`
-job, a summary or aggregator job) are not routed by this: give them `runs-on: [self-hosted, Linux, X64, light]`
-once the pools exist. The heavy-job slots below stay as they are (3 on Linux, now equal to the heavy pool).
+Pool routing stays **off** until the `CI_RUNNER_POOLS` repo or org variable is set to `on`. When off, every job requests `["self-hosted","Linux","X64"]`. A caller's explicit `runs-on` always wins. Caller-defined jobs (such as a `changes` or summary job) are not routed automatically; give them `runs-on: [self-hosted, Linux, X64, light]` once pools are active.
 
-Cutover order (a job asking for a label no runner has queues until it times out):
+Cutover order (requesting a label no runner carries queues until timeout):
 
-1. Merge this change; consumers keep their pinned SHAs and see no difference.
-2. Apply the playbooks change (ecleangg/playbooks, "Runner pools") and restart each runner when idle, until
-   `gh api orgs/ecleangg/actions/runners` shows `heavy` on 2 and `light` on 3.
-3. Repin consumers to the new SHA of these workflows (still no change while the variable is unset).
-4. Set `CI_RUNNER_POOLS=on` for one repository, watch a run, then for the org. Set it to anything else, or
-   delete it, to go back at once; no repin needed.
-5. Later, once all callers are repinned: change the defaults to `["self-hosted","heavy"]` and
-   `["self-hosted","light"]`, then drop the base labels from the runners (playbooks
-   `github_runner_pool_keep_base_labels: false`).
+1. Merge workflow changes; pinned callers see no behavior change.
+2. Roll out pool labels to the runner host and restart each runner when idle until `gh api orgs/ecleangg/actions/runners` shows both `heavy` and `light` runners online.
+3. Repin callers to the updated workflow release (still unchanged while `CI_RUNNER_POOLS` is unset).
+4. Set `CI_RUNNER_POOLS=on` on one repository, verify a run, then enable it at the org level. Unset or change the variable to roll back immediately without repinning.
+5. Once all callers are repinned, switch defaults to `["self-hosted","heavy"]` and `["self-hosted","light"]` and drop the base labels from the runners.
 
 ### Deploy runner
 
-Production deploys run on one deploy-only runner (labels `self-hosted`, `Linux`, `X64`, `deploy`) in the org runner
-group `deploy`, restricted to the deploy workflows on `main`, so a deploy never queues behind CI and no CI job is ever
-offered it, although it carries the base labels. It is the sixth runner on prd-ams-ci-01 until ecleangg/infra's deploy
-runner replaces it (infra docs/plan.md, D29). Never put `deploy` in a CI workflow's `runs-on`; it takes no heavy-job slot.
+Production deploys run on a dedicated deploy-only runner (`self-hosted`, `Linux`, `X64`, `deploy`) in the `deploy` runner group, restricted to deploy workflows on `main`. Deploys never queue behind CI, and CI jobs are never scheduled on it even though it carries the base labels. Never put `deploy` in a CI workflow's `runs-on`; it does not consume a heavy-job slot.
 
 ## Heavy-job slots
 
-A runner takes one job, and a host has more runners than CPU for heavy jobs: prd-ams-ci-01 (Linux) is a
-10 vCPU / 32 GiB VM with 5 CI runners (and the deploy-only one), prd-ams-ci-02 (Windows) a 12 vCPU / 40 GiB VM with 4 lanes.
-Rust build and test (`rust-ci`), browser E2E (`bun-ci` with `playwright-browsers`) and image builds
-(`docker-build`) therefore call [`actions/host-slot`](#actionshost-slot) before their heavy steps: a host
-runs at most N of them at once and the rest queue, holding a runner but no CPU. Lint, format, secret scans,
-actionlint and every other job stay fully parallel. Set `heavy-slots: false` on a workflow to opt out.
+A runner host executes more concurrent runner lanes than its CPU budget can sustain for heavy builds. Rust builds and tests (`rust-ci`), browser E2E (`bun-ci` with `playwright-browsers`), and Docker builds (`docker-build`) therefore acquire a slot via [`actions/host-slot`](#actionshost-slot) before starting heavy work. At most N heavy jobs run at once on a host; extra jobs wait without burning CPU. Lint, format, secret scans, actionlint, and other light jobs stay fully parallel. Pass `heavy-slots: false` on a workflow to opt out.
 
-The counts are the variables `CI_HEAVY_SLOTS_LINUX` (default 3) and `CI_HEAVY_SLOTS_WINDOWS` (default 2),
-set per repository or for the org; `0` turns the limit off. A concurrency group does not do this: it holds
-one running and one pending job and cancels the rest (`queue: max` only serializes, `concurrency-group` in
-`rust-ci` uses it for that).
+Slot counts come from the `CI_HEAVY_SLOTS_LINUX` (default `3`) and `CI_HEAVY_SLOTS_WINDOWS` (default `2`) variables at the repo or org level; `0` disables the limit. A GitHub Actions concurrency group cannot replace this because it holds only one running and one pending job and cancels the rest (`queue: max` only serializes, which `rust-ci`'s `concurrency-group` uses for Compose stacks).
 
 ## Artifacts
 
@@ -173,7 +133,7 @@ native column themselves.
   `opengrep` and `trivy-config` wait for ready for review.
 - The `ready_for_review` event starts full CI. Callers list it in `pull_request.types`.
 - A skipped job counts as passed for required checks, so a draft never blocks on them.
-- A new push to a pull request cancels that pull request's older runs; every other event (push to `main`, schedule, release, dispatch) gets a run-unique concurrency group and is never cancelled or deduplicated. Callers use `group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. The `repo-health` and `pr-comments` templates serialize per workflow (or branch) and never cancel. The reusables set no `concurrency` of their own (a group shared with the caller's cancels the caller), except `security.yml`.
+- A new push to a pull request cancels that pull request's older runs; every other event (push to `main`, schedule, release, dispatch) gets a run-unique concurrency group and is never canceled or deduplicated. Callers use `group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}` with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`. The `repo-health` and `pr-comments` templates serialize per workflow (or branch) and never cancel. The reusables set no `concurrency` of their own (a group shared with the caller's cancels the caller), except `security.yml`.
 - `verify.yml` points `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` at the job's temp directory, so `uv tool install` environments are per job while the wheel cache stays shared. `uvx` builds its throwaway environments inside the shared cache; pin and install tools with `uv tool install <tool>==<version>` instead.
 
 ## Changed-files policy
@@ -212,7 +172,7 @@ local-cache's shared scope on the self-hosted runners; GitHub-hosted runners nev
 | Workspace paths (`cache-paths`, `build-cache-paths`) | `actions/local-cache` | `$CI_LOCAL_CACHE/<owner>/<repo>/<ref>/<key>.tar`; reads the run's own ref first, then the default branch; every ref saves its own entry and `supersedes` keeps only its newest; entries are immutable. A save first makes room for itself: other refs' entries go first, then the default branch's, oldest last use first, until the cache stays under `CI_LOCAL_CACHE_MAX_GB` (40) and the disk keeps `CI_LOCAL_CACHE_MIN_FREE_PCT` (20) percent free with the new entry on it; when that is impossible the save is skipped with a warning. Falls back to `actions/cache` where the variable is unset |
 | Rust `target/` | `actions/local-cache` | One entry per job variant (enabled steps, `env`, `tools`, `cache-key`), toolchain and `Cargo.lock`, so jobs building different things (clippy and tests, coverage) never share one. Holds compiled dependencies only: workspace members, incremental state, coverage data and test binaries are trimmed before saving. Restored by every run (same variant and toolchain as fallback); any ref saves when no entry for the exact key exists. sccache covers the rest. Off with `cache-target: false` |
 | Test results | `actions/test-results` (local-cache, shared scope) | See [Test results](#test-results) |
-| BuildKit layers and `RUN --mount=type=cache` (`docker-build.yml`) | The Docker daemon's BuildKit on the runner | Self-hosted builds use the buildx `docker` driver, so layers and cache mounts persist and every branch shares them; the daemon's builder GC (playbooks `docker` role) bounds them. GitHub-hosted runners use the Actions cache, written from the default branch |
+| BuildKit layers and `RUN --mount=type=cache` (`docker-build.yml`) | The Docker daemon's BuildKit on the runner | Self-hosted builds use the buildx `docker` driver, so layers and cache mounts persist across branches; the daemon's builder GC bounds disk usage. GitHub-hosted runners use the Actions cache, written from the default branch |
 | Trivy vulnerability DB | `$CI_LOCAL_CACHE/trivy-db/<day>` | One download per day per host |
 | Scanner binaries (Trivy, actionlint, zizmor, TruffleHog, OSV-Scanner, Opengrep) | `$RUNNER_TOOL_CACHE/eclean-downloads/<sha256>` | Keyed by the pinned digest and re-verified with `sha256sum -c` on every use |
 
@@ -239,8 +199,7 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
 - Every `uses:` is pinned to a full commit SHA with the release as its comment:
   `uses: ecleangg/.github/.github/workflows/bun-ci.yml@<sha> # vX.Y.Z`, where `<sha>` is the commit of
   that release. Org policy rejects anything else. See [Versioning and pinning](#versioning-and-pinning).
-- Callers grant each job at least `contents: read`; the catalogue lists what more a workflow needs. A
-  caller job cannot grant more than the caller workflow's own `permissions`.
+- Callers grant each job at least `contents: read`; the catalog below lists any additional permissions a workflow needs. A caller job cannot grant more than the caller workflow's own `permissions`.
 - Workflow templates for new repos are in [`workflow-templates/`](../workflow-templates).
 - Inside this repository the workflows reference their own actions as `$/.github/actions/<name>`
   (self-repository `uses`, which resolves to this repository at the commit that is running, also when a
@@ -250,7 +209,7 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
   `concurrency.queue: max`, job `cache-mode`, `$/` paths. actionlint 1.7.12 does not know some of these
   keys; `config/actionlint.yaml` ignores exactly those messages and nothing else (see [Central config](#central-config)).
 
-## Catalogue
+## Catalog
 
 ### Reusable workflows
 
@@ -781,10 +740,10 @@ Job permissions: `contents: read` everywhere, `issues: write`, `pull-requests: w
 (`stale`), `actions: write` (`runs`, `caches`). The caller grants the union: `contents: read`, `issues: write`,
 `pull-requests: write`, `actions: write`, `id-token: write`.
 
-`stale` acts as eclean-ci[bot]: it logs in to OpenBao with the job's OIDC token (role `ci-<repository
+`stale` runs as `eclean-ci[bot]`: it authenticates to OpenBao with the job's OIDC token (role `ci-<repository
 name without a leading dot>`, bound to `refs/heads/main`, so call it from a schedule or dispatch on the
-default branch) and mints an app token. Without the role it falls back to the workflow token (the
-`issues` and `pull-requests` grants) and says so in the job summary. Logs, artifacts and caches
+default branch) and mints an app token. Without the role, it falls back to the workflow token (using the
+`issues` and `pull-requests` grants) and notes that in the job summary. Logs, artifacts, and caches
 are deleted with the workflow token.
 
 | Input | Default | Meaning |
@@ -1007,7 +966,7 @@ Permissions: `contents: read`.
 
 Queues for one of N slots of a class (default `heavy`) on the runner's host. The slots are file locks
 under `$CI_LOCAL_CACHE/slots/<class>` (the one directory every runner of a host can write), held by a
-small background process that the runner kills at the end of the job, so a crashed or cancelled job frees
+small background process that the runner kills at the end of the job, so a crashed or canceled job frees
 its slot. Linux uses `flock`, Windows an exclusive file handle. Without `CI_LOCAL_CACHE` or `flock` it does
 nothing, so it is safe on GitHub-hosted runners. Waiting is not FIFO (a waiter retries every 2 to 4 s).
 `actions/host-slot/release` hands the slot back before the job's last steps.
@@ -1245,7 +1204,7 @@ whose version and revision did not move makes no release and publishes `sha-` ta
 The product rules for `ecleangg/.github` and `ecleangg/.github-private`: their reusable workflows and
 actions are the product. Any change to one uses `fix:` or `feat:`, and a change callers can see break
 (an input renamed, removed or newly required, an output, a permission, a default that changes
-behaviour) uses `!`. `ci:`, `docs:`, `chore:` and the rest are only for what touches no product file:
+behavior) uses `!`. `ci:`, `docs:`, `chore:` and the rest are only for what touches no product file:
 the repository's own CI (the self-test, the release and hygiene callers), docs, templates. Each repo's
 `hygiene.yml` enforces it with `pr-hygiene`'s `product-paths`, so a pull request that changes a product
 file with another type fails the title check. Renovate commits there are `fix(deps)` for the same

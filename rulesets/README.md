@@ -1,14 +1,17 @@
 # Org rulesets
 
-Applied with `scripts/apply-rulesets.sh`. Org rulesets, required reviewers and environment protection need a paid
-GitHub plan; the files are kept here so upgrading is one command.
+Apply these with `scripts/apply-rulesets.sh`. Org rulesets, required reviewers, and environment protection require a paid GitHub plan; we keep the definitions here so upgrading is one command.
 
-- `main-protection`: default branch of every repo. No deletion or force push, linear history, PR required with squash only,
-  stale approvals dismissed, conversations resolved. Org admins can bypass through a PR.
-- `signed-commits-public`: signed commits on the public repos (`.github`, `mta-sts`).
-- `release-tags`: `v*` tags cannot be deleted, moved or force-pushed.
+- `main-protection`: Default branch of every repo. Blocks deletion and force pushes, enforces linear history, requires squash-merged PRs, dismisses stale approvals, and requires resolved conversations. Org admins can bypass via PR.
+- `signed-commits-public`: Requires signed commits on public repos (`.github`, `mta-sts`).
+- `release-tags`: Protects `v*` tags from deletion, movement, and force pushes.
 
-When upgrading to a paid plan also: run `scripts/apply-rulesets.sh`, run `scripts/protect-environments.sh <reviewers>`,
-turn on GitHub Secret Protection and Code Security for the org (secret scanning, push protection, code scanning on private repos),
-raise `required_approving_review_count` to 1 where more than one person works on a repo, add `required_status_checks` once
-CI is refactored, and add CODEOWNERS where reviewers should be requested automatically.
+## Paid-plan checklist
+
+When upgrading to a paid plan:
+
+1. Run `scripts/apply-rulesets.sh`.
+2. Run `scripts/protect-environments.sh <reviewers>`.
+3. Enable GitHub Secret Protection and Code Security for the org (secret scanning, push protection, and code scanning on private repos).
+4. Raise `required_approving_review_count` to `1` on repos with multiple contributors.
+5. Add `required_status_checks` and `CODEOWNERS` where automatic review requests make sense.

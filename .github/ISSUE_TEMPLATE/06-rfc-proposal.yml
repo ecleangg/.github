@@ -106,7 +106,7 @@ body:
     id: detailed_design
     attributes:
       label: Detailed design & implementation
-      description: Provide a comprehensive description of your proposed solution and how it would be implemented.
+      description: Describe your proposed solution in detail and explain how it would be implemented.
       placeholder: |
         ## Overview
         The proposed solution involves...

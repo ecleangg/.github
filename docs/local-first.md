@@ -1,63 +1,49 @@
 # Local-first checks and drafts
 
-Two layers keep Actions minutes low without weakening the gates.
+Two layers keep GitHub Actions usage low without weakening quality gates:
 
 | Layer | Where | What runs | Skippable |
 | --- | --- | --- | --- |
-| 1. pre-commit | developer machine | the repo's own fast hook, then the repo's `verify` on the staged files only; a failure blocks the commit | `ECLEAN_SKIP_VERIFY=1` skips verify (loudly logged); `--no-verify` skips the hook entirely |
-| 2. CI | GitHub Actions | what the pull request or push changed, skipping a tree that already passed in CI | no |
+| 1. `pre-commit` | Developer machine | The repo's own fast hook, then `verify` on staged files only; failures block the commit | `ECLEAN_SKIP_VERIFY=1` skips `verify` (with a warning); `--no-verify` skips all hooks |
+| 2. CI | GitHub Actions | Checks changed files on PRs and pushes; skips trees that already passed in CI | No |
 
-A pre-push hook does nothing: heavy work runs in pre-commit and CI.
+There is no heavy `pre-push` hook: fast checks run in `pre-commit`, and full verification runs in CI.
 
-## Developer setup (once)
+## One-time developer setup
 
 ```sh
 git clone https://github.com/ecleangg/.github && cd .github
-chmod +x scripts/* githooks/*         # files arrive without the executable bit
+chmod +x scripts/* githooks/*         # git checkout may omit execute bits
 scripts/install-githooks              # machine-wide hook dispatcher
 scripts/setup-commit-signing          # ed25519 signing key, gpg.format=ssh, commit.gpgsign=true
 ```
 
-`setup-commit-signing` prints the public key. Upload it to GitHub as a Signing Key (the public repos
-require signed commits).
+`setup-commit-signing` prints your public key. Upload it to GitHub as a **Signing Key** (public repos require signed commits).
 
-## What pre-commit does
+## What `pre-commit` does
 
-Every `git commit` (once `install-githooks` is set up) runs, in order:
+Once `install-githooks` is configured, every `git commit` runs two steps in order:
 
-1. The repo's own lightweight hook, if any (`.githooks/pre-commit`, `.husky/pre-commit`, or
-   `lefthook run pre-commit`), unchanged.
-2. The repo's verify command, auto-detected: `bun run verify`, then `cargo xtask verify`, then
-   `make verify`, on the staged files only. The hook sets the same contract CI's
-   `actions/changed-files` does (`CI_CHANGES_FULL=false`, `CI_CHANGES_FILES` listing the staged paths,
-   `CI_CHANGES_BASE=HEAD`) and puts `ci-scope`, `ci-rust-packages` and `ci-go-packages` on `PATH`, so a
-   verify written with them formats and lints the staged files and tests the affected packages. A
-   verify that does not use that contract would check the whole repository, so the hook leaves it to
-   CI and says so; `ECLEAN_FULL_VERIFY=1 git commit ...` runs it in full. A staged tree that already
-   passed is not verified again. On failure the commit is blocked; the hook prints the failed command
-   and the tail of its output.
+1. **Repo hook:** Runs the repo's own lightweight hook if present (`.githooks/pre-commit`, `.husky/pre-commit`, or `lefthook run pre-commit`), unchanged.
+2. **Scoped `verify`:** Auto-detects `bun run verify`, `cargo xtask verify`, or `make verify` and runs it on staged files only. The hook exports the same contract as `actions/changed-files` (`CI_CHANGES_FULL=false`, `CI_CHANGES_FILES` pointing to staged paths, `CI_CHANGES_BASE=HEAD`) and adds `ci-scope`, `ci-rust-packages`, and `ci-go-packages` to `PATH`.
+   - If a repo's `verify` doesn't support scoped runs, the hook skips it and prints a notice leaving it to CI. Use `ECLEAN_FULL_VERIFY=1 git commit ...` to force a full local run.
+   - If the staged tree already passed, the hook skips re-running `verify`.
+   - On failure, the hook blocks the commit and prints the failing command along with the tail of its output.
 
-Each hook then chains to the repo's own `.git/hooks/<name>`, if present.
+Each hook then chains to the repo's own `.git/hooks/<name>`, if one exists.
 
-### A change-aware verify
+### Change-aware `verify` contract
 
-A repo's verify follows one contract, in the hook and in CI (`verify.yml` sets the same variables):
+A repo's `verify` command follows one contract locally and in CI (`verify.yml` exports the same variables):
 
-- `CI_CHANGES_FULL` unset or not `false`: everything, as on main.
-- `CI_CHANGES_FULL=false`: file-level tools (formatters, linters) get the changed files through
-  `ci-scope`; package-level tools get `ci-rust-packages` / `ci-go-packages`; project-wide, slow or
-  networked steps (type checks, full test suites, builds, audits, anything needing services) run only
-  when `CI=true`, and the hook says it left them to CI.
+- **`CI_CHANGES_FULL` unset or not `false`:** Run everything (same as `main`).
+- **`CI_CHANGES_FULL=false`:** Pass changed files to file-level tools (formatters, linters) via `ci-scope`, and pass affected packages to package-level tools via `ci-rust-packages` or `ci-go-packages`. Gate repo-wide, slow, or networked checks (typechecks, full test suites, builds, audits, service-dependent tests) on `CI=true` and print a short note when skipping them locally.
 
-### Skipping
+### Skipping hooks
 
-- `ECLEAN_SKIP_VERIFY=1 git commit ...` skips the verify only, with a loud warning. The repo's
-  lightweight hook still runs.
-- `git commit --no-verify` skips every hook.
+- `ECLEAN_SKIP_VERIFY=1 git commit ...` skips `verify` with a warning while still running the repo's own lightweight hook.
+- `git commit --no-verify` bypasses all hooks.
 
 ## CI
 
-CI never trusts what ran on a developer machine; nothing a hook does lets CI skip work. CI checks what
-the pull request or push changed, and skips a job whose variant already passed on the same tree in CI
-(see [Test results](ci-standard.md#test-results)). Draft pull requests run only the cheap security
-checks (secret scan and workflow lint). Full CI starts when the PR is marked ready for review.
+CI never trusts local hook results; nothing a hook does lets CI skip checks. CI scopes work to changed files on PRs and pushes, and skips jobs whose exact variant already passed on the same git tree (see [Test results](ci-standard.md#test-results)). Draft PRs run only fast security checks (secret scanning and workflow linting); full CI starts when the PR is marked ready for review.
