@@ -1,50 +1,54 @@
 # Contributing to eclean
 
-This document covers how we work in our repositories: how changes are proposed, reviewed, and merged.
+How we propose, review, and merge changes across eclean repositories.
 
 ## Who can contribute
 
-Our repositories are worked on by eclean team members and invited collaborators. GitHub Issues and pull requests are limited to them, and private repositories cannot be forked. If you'd like to contribute and aren't on the team, email [community@eclean.gg](mailto:community@eclean.gg) first. To report a bug or suggest an idea without contributing code, see [SUPPORT.md](SUPPORT.md).
+eclean team members and invited collaborators work in these repositories. GitHub Issues and pull requests are limited to them, and private repositories cannot be forked. If you'd like to contribute and aren't on the team, email [community@eclean.gg](mailto:community@eclean.gg) first. To report a bug or suggest a feature without contributing code, see [SUPPORT.md](SUPPORT.md).
 
 ## Quick start
 
-- Create a branch from `main`, named for the work, e.g. `feat/auth` or `fix/login-bug`.
-- Follow the repository `README.md` to install dependencies and set up your environment.
+- Branch from `main` using a descriptive name like `feat/auth` or `fix/login-bug`.
+- Follow the repo's `README.md` to install dependencies and set up your environment.
 - Keep each branch focused on one change.
 
 ## Issues and planning
 
-Bugs, ideas and tasks are tracked as GitHub Issues in the relevant repository, and the [organization Projects](https://github.com/orgs/ecleangg/projects) collect them across repositories.
+We track bugs, proposals, and tasks as GitHub Issues in each repository and roll them up in [organization Projects](https://github.com/orgs/ecleangg/projects).
 
-Every repository uses the same labels. New issues start as `needs-triage`; `needs-info` waits on the reporter, `ready-for-agent` is fully specified for a coding agent, and `ready-for-human` needs a person.
+Every repository shares the same labels:
 
-When you open a bug, include a short title, steps to reproduce, what you expected versus what happened, and the environment and any logs. When you propose a change, describe the problem, your proposed solution, and who benefits.
+- `needs-triage`: new issues awaiting review
+- `needs-info`: waiting on details from the reporter
+- `ready-for-agent`: fully specified for a coding agent
+- `ready-for-human`: requires a person
 
-## Pull request guidelines
+For bug reports, include a short title, steps to reproduce, expected vs. actual behavior, environment details, and logs. For proposals, describe the problem, the proposed solution, and who benefits.
 
-- Link the related issue in the description (e.g. "Fixes #123").
-- Use a clear title and describe what changed and why. We squash-merge, so the PR title and description become the commit message.
-- Keep PRs small and focused; large changes may be split into several.
-- Run the repository's full check before opening a PR (for example `bun run verify`; see the repository `README.md`) and add or update tests for new behavior.
-- Respond to review feedback and keep the branch up to date with `main`.
-- Resolve every conversation before merging.
+## Pull requests
+
+- Link the related issue in the description (for example, `Fixes #123`).
+- Write a clear title and explain what changed and why. We squash-merge, so the PR title and description become the commit message.
+- Keep PRs small and focused; split large changes when possible.
+- Run the repo's `verify` command before opening a PR (for example, `bun run verify`; see the repo `README.md`) and add or update tests for new behavior.
+- Address review feedback, keep the branch current with `main`, and resolve all conversations before merging.
 
 ## Commit and PR titles
 
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
-```
+```text
 type(scope): short description
 ```
 
 Common types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`.
 
-Commits to our public repositories must be signed.
+Commits to public repositories must be signed.
 
 ## Dependency updates
 
-[Renovate](https://docs.renovatebot.com/) opens dependency update pull requests. Non-major updates are grouped into one PR per repository and arrive early on Monday mornings; major updates and security fixes get their own PRs. Review them like any other change.
+[Renovate](https://docs.renovatebot.com/) opens dependency update PRs. Non-major updates are grouped into one PR per repository early Monday mornings; major updates and security fixes get their own PRs. Review them like any other change.
 
 ---
 
-_If you need more help setting up your development environment, refer to the repository `README.md`._
+_For repo-specific setup instructions, see that repository's `README.md`._

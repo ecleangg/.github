@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Machine-wide git hook dispatcher. Usage: dispatch <hook-name> [hook args...]
 #
-# pre-commit runs the repository's own hook first, if it has one: .githooks/pre-commit, else
-# .husky/pre-commit, else `lefthook run pre-commit` when lefthook is configured and installed.
-# It then runs the repository's verify command (`bun run verify`, then `cargo xtask verify`, then
-# `make verify`) on the staged files only, with the same contract CI uses: CI_CHANGES_FULL=false,
-# CI_CHANGES_FILES (the staged paths), CI_CHANGES_BASE=HEAD, and ci-scope, ci-rust-packages and
-# ci-go-packages on PATH. A verify that never reads that contract would check the whole repository,
-# so it is left to CI (ECLEAN_FULL_VERIFY=1 runs it anyway). A staged tree that already passed is not
-# verified again (amends, re-commits). A failing verify blocks the commit. ECLEAN_SKIP_VERIFY=1 skips
-# the verify step (loudly logged); `git commit --no-verify` skips every hook. Every other hook does
-# nothing of its own. Every hook then chains to the repository's .git/hooks/<name>, so installing the
-# global hooks path does not silently disable hooks a clone already had.
+# On pre-commit:
+# 1. Runs the repo's own hook if present (.githooks/pre-commit, .husky/pre-commit, or
+#    `lefthook run pre-commit`).
+# 2. Runs the repo's verify command (`bun run verify`, `cargo xtask verify`, or `make verify`) on
+#    staged files using the same contract as CI (CI_CHANGES_FULL=false, CI_CHANGES_FILES,
+#    CI_CHANGES_BASE=HEAD, with ci-scope, ci-rust-packages, and ci-go-packages on PATH).
+#    Non-change-aware verify commands are left to CI unless ECLEAN_FULL_VERIFY=1 is set.
+#    Staged trees that already passed are skipped; failures block the commit.
+#    Set ECLEAN_SKIP_VERIFY=1 to skip verify (with a warning), or pass `git commit --no-verify`.
+#
+# Every hook chains to `.git/hooks/<name>` so the global hooksPath never shadows local hooks.
 set -uo pipefail
 
 name="${1:?hook name}"

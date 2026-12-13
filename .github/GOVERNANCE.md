@@ -1,70 +1,70 @@
 # Governance at eclean
 
-This is the single place to find governance rules that apply across our projects: who is responsible for decisions, how we make larger decisions, how and where to report issues (including security), legal/licensing expectations, and the cadence for governance reviews.
+This document defines how we make decisions, assign ownership, handle reports, and manage access and licensing across eclean projects.
 
-## Roles & responsibilities
+## Roles and responsibilities
 
-- **Core maintainers**: set strategy, resolve escalations, and make final governance decisions when consensus isn't reached.
-- **Project maintainers**: run day-to-day project operations, review and merge changes according to project rules, and escalate governance questions to core maintainers when needed.
-- **Community moderators**: ensure conduct and community interactions follow our code of conduct and help route governance and conduct reports to the right owners.
+- **Core maintainers:** Set strategy, resolve escalations, and make final decisions when consensus is not reached.
+- **Project maintainers:** Run day-to-day operations, review and merge changes under project rules, and escalate governance questions to core maintainers.
+- **Community moderators:** Enforce our Code of Conduct and route governance or conduct reports to the right owners.
 
 > [!TIP]
-> When in doubt about authority or ownership for a repository, check the repository's `README` and `CODEOWNERS` file; if still unclear, tag a core maintainer.
+> Check a repository's `README` and `CODEOWNERS` first to find its owners; if it's still unclear, tag a core maintainer.
 
 ## Decision making
 
-1. **Consensus**: we aim for consensus via open discussion (issues or RFCs).
-2. **RFCs**: for major changes that affect project governance, APIs, release policy, or licensing, open an RFC. An RFC should describe the problem, proposed options, trade-offs, and the recommended path.
-3. **Escalation**: if consensus cannot be reached within a reasonable time, core maintainers decide. Decisions should be recorded (linked PR/issue/RFC) and communicated to the project.
+1. **Consensus:** We work toward consensus through open discussion in issues or RFCs.
+2. **RFCs:** Open an RFC for major changes affecting governance, APIs, release policy, or licensing. Include the problem, options, trade-offs, and a recommended path.
+3. **Escalation:** If consensus stalls, core maintainers decide, record the decision in the linked PR, issue, or RFC, and share it with the project.
 
-## Reporting: what, how, and where
+## Reporting
 
-### 📍 Where to report
+### Where to report
 
-Our repositories are not open to public issues, so reports go to the people who own the topic:
+Our repositories do not accept public issues, so send reports directly to the right inbox:
 
 - [community@eclean.gg](mailto:community@eclean.gg): general governance and process questions.
-- [legal@eclean.gg](mailto:legal@eclean.gg): legal, CLA and licensing questions.
+- [legal@eclean.gg](mailto:legal@eclean.gg): legal, CLA, and licensing questions.
 - [privacy@eclean.gg](mailto:privacy@eclean.gg): data protection questions.
-- [report.eclean.gg](https://report.eclean.gg): confidential reports of corruption, misconduct or compliance concerns, anonymous if you prefer.
-- Team members and collaborators can also raise governance topics as GitHub Issues in the relevant repository, or open an RFC using the [issue template chooser](https://github.com/ecleangg/.github/issues/new/choose).
+- [report.eclean.gg](https://report.eclean.gg): confidential reports of corruption, misconduct, or compliance concerns (anonymous if you prefer).
+- Team members and collaborators can also open a GitHub Issue in the relevant repository or start an RFC via the [issue template chooser](https://github.com/ecleangg/.github/issues/new/choose).
 
-The full list of inboxes is at [eclean.gg/contact](https://eclean.gg/contact).
+All inboxes are listed at [eclean.gg/contact](https://eclean.gg/contact).
 
-### 📝 What to include
+### What to include
 
 - A short summary of the issue or request.
-- Relevant context (repository name, links to PRs/issues, dates, and affected versions).
-- Any proposed remediation or preferred outcome.
+- Context: repository name, links to PRs or issues, dates, and affected versions.
+- Any proposed fix or preferred outcome.
 
-### 🔁 How we handle reports
+### How we handle reports
 
-- Project maintainers or community moderators will acknowledge incoming reports within 3 business days.
-- Confidential reports via email will be handled by core maintainers and appropriate stakeholders.
-- Outcomes, decisions, and next steps are recorded publicly where possible (issue/PR/RFC) to preserve transparency.
+- Project maintainers or community moderators acknowledge reports within 3 business days.
+- Core maintainers and relevant stakeholders handle confidential email reports.
+- Where appropriate, we record decisions and next steps publicly in the linked issue, PR, or RFC.
 
 ## Security and incident reporting
 
-Report security issues only via our [SECURITY.md](SECURITY.md) process. Do not post exploit details publicly. We maintain a coordinated disclosure process; security reports sent according to the security policy will be triaged by maintainers and our security contacts.
+Report security issues exclusively through [SECURITY.md](SECURITY.md). Do not post exploit details publicly. Maintainers and security contacts triage reports under our coordinated disclosure process.
 
-## Legal, licensing & contributor agreements
+## Legal, licensing, and contributor agreements
 
-- Public projects must include a license file. If a contributor or project requires a CLA, follow the repository's stated process and route legal questions to [legal@eclean.gg](mailto:legal@eclean.gg).
-- Respect third-party license obligations and disclose dependencies that have restrictive terms during RFCs for major architectural changes.
+- Public projects must include a license file. When a project requires a CLA, follow the repository's process and direct legal questions to [legal@eclean.gg](mailto:legal@eclean.gg).
+- Respect third-party license terms and call out dependencies with restrictive licenses in RFCs for major architectural changes.
 
-## Access control & protected branches
+## Access control and protected branches
 
-- Changes to default branches go through pull requests and are squash-merged. The public repositories also require signed commits, resolved conversations and a linear history, and block force pushes and deletion. We follow the same flow in private repositories, enforced where GitHub's plan allows.
-- Access to private repositories or elevated permissions is granted on a need-to-work basis and reviewed regularly.
+- Changes to default branches go through pull requests and are squash-merged. Public repositories require signed commits, resolved conversations, and linear history, and block force pushes and branch deletion. Private repositories follow the same workflow where the GitHub plan supports enforcement.
+- We grant private repository access and admin permissions on a need-to-work basis and review them regularly.
 
-## Privacy & compliance
+## Privacy and compliance
 
-We follow privacy-by-design principles and relevant data protection regulations (e.g., GDPR/CCPA) where applicable. Projects that collect or process personal data must document the data flows and controls and consult legal when needed.
+We apply privacy-by-design practices and follow applicable data protection laws (such as GDPR and CCPA). Projects that collect or process personal data must document their data flows and controls and consult legal when needed.
 
-## Changes to this document
+## Updating this document
 
-Changes to governance should be made via RFC or a tracked PR in this repository. Significant changes should be announced to the organization and linked from the accepting PR.
+Propose governance changes through an RFC or tracked PR in this repository. Announce significant updates to the organization and link them from the accepting PR.
 
 ---
 
-_If you need help finding the right place to report something, or you're unsure what to include, email [community@eclean.gg](mailto:community@eclean.gg) and we'll route it for you._
+_Unsure where to send a report or what to include? Email [community@eclean.gg](mailto:community@eclean.gg) and we'll route it._

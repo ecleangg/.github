@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One-time move from `@<sha> # main` pins to release pins, and a manual fallback when Renovate is
-# behind: rewrites every ecleangg/.github and ecleangg/.github-private `uses:` pin in the given
-# checkouts to the commit of a release tag, with a `# <tag>` comment. Needs gh. Does not commit.
+# Rewrite ecleangg/.github and ecleangg/.github-private `uses:` pins in the given checkouts to the
+# commit of a release tag with a `# <tag>` comment. Useful for initial migration off `# main` or as
+# a manual fallback when Renovate is behind. Requires `gh`. Does not commit.
 #   scripts/repin-release.sh <.github tag> <.github-private tag> <repo dir>...   e.g. v1.0.0 v1.0.0 ../booky
 set -euo pipefail
 [ "$#" -ge 3 ] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }

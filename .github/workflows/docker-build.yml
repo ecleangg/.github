@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       forgejo-npm:
-        description: "Read @ecleangg packages from our Forgejo registry: log in to OpenBao (role ci-npm-read) and pass its read-only token as the BuildKit secret `forgejo_packages_token`. The caller's job needs `id-token: write`"
+        description: "Authenticate to OpenBao (role ci-npm-read) and pass the read-only Forgejo npm token as BuildKit secret `forgejo_packages_token`. Requires `id-token: write`"
         type: boolean
         default: false
       filters:
