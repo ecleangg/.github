@@ -10,6 +10,18 @@
 # form of "what is scanned is what is published". If scan or smoke fails, the untagged digest stays in the
 # registry for package-prune; nothing is tagged or signed.
 #
+# SLSA Build L3: the provenance and the signature cannot be forged by the caller's build steps. Four jobs:
+#   build         the only job that builds. `id-token: write` only for the OpenBao logins (Forgejo registry,
+#                 `forgejo-npm`). The caller's Dockerfile runs inside BuildKit's containers, which get none of
+#                 the runner's ACTIONS_ID_TOKEN_REQUEST_* variables; no caller-supplied command runs on the runner.
+#   verify        Trivy and the caller's `smoke` command (the caller's code). No `id-token`, read-only.
+#   release       tags and the cosign signature. `id-token: write`, and runs no caller code: no checkout, no
+#                 caller-supplied command, only fixed steps on the digest and tags that `build` output and
+#                 `verify` passed. The certificate names this workflow.
+#   after-release the caller's `verify` command (the caller's code), after the signature. No `id-token`.
+# A job that can request an OIDC token never executes caller code, so a caller cannot get a signing
+# certificate for this workflow's identity. Residual risk: docs/ci-standard.md, image-publish.
+#
 # Version tags (X.Y.Z, X.Y, latest) come only from a GitHub release; every other merge to the default
 # branch gets commit tags. A release made with the workflow token starts no workflow, so a caller runs
 # version.yml first in its main-push workflow and calls this with `tags-mode` `release` and the
@@ -151,34 +163,38 @@ on:
     outputs:
       digest:
         description: "Pushed image digest"
-        value: ${{ jobs.publish.outputs.digest }}
+        value: ${{ jobs.build.outputs.digest }}
       image:
         description: "Image name"
-        value: ${{ jobs.publish.outputs.image }}
+        value: ${{ jobs.build.outputs.image }}
       tags:
         description: "Pushed tags, one per line"
-        value: ${{ jobs.publish.outputs.tags }}
+        value: ${{ jobs.build.outputs.tags }}
 
 permissions: {}
 
+# One publish at a time per repository and ref (or the caller's group), queued and never canceled: a
+# canceled run could leave a pushed digest untagged or unsigned. At the workflow, not per job, so a
+# second run does not start its build between the first one's jobs and tag in a different order.
+concurrency:
+  group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('image-publish-{0}-{1}', github.repository, github.ref) }}
+  queue: max
+
 jobs:
-  publish:
-    name: Build, scan and publish image
+  # Builds and pushes the digest. Runs no caller code on the runner: the Dockerfile runs in BuildKit.
+  build:
+    name: Build image
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # One publish at a time per repository and ref (or the caller's group), queued and never canceled:
-    # a canceled run could leave a pushed digest untagged or unsigned.
-    concurrency:
-      group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('image-publish-{0}-{1}', github.repository, github.ref) }}
-      queue: max
     permissions:
       contents: read
       packages: write # The push to ghcr.io.
-      id-token: write # cosign's keyless signature, and the OpenBao logins.
+      id-token: write # The OpenBao logins only (registry, forgejo-npm); a caller's Dockerfile never sees the token variables.
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       image: ${{ steps.name.outputs.image }}
       tags: ${{ steps.tags.outputs.tags }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,21 +390,54 @@ jobs:
         run: |
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Provenance}}' | jq -e 'length > 0' > /dev/null
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .SBOM}}' | jq -e 'length > 0' > /dev/null
+
+  # Scan and smoke on the pushed digest. The caller's `smoke` command runs here, so this job has no
+  # `id-token`: it cannot ask for an OIDC token, whatever the command does. Failing here stops `release`.
+  verify:
+    name: Scan and smoke-test image
+    needs: build
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      packages: read # The pull from ghcr.io.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # No OpenBao here (it needs an OIDC token): a registry that is not ghcr.io is pulled with the
+      # registry_* secrets, or anonymously.
+      - id: need
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          REGISTRY_PASSWORD: ${{ secrets.registry_password }}
+        run: |
+          echo "login=$([ "$REGISTRY" = ghcr.io ] || [ -n "$REGISTRY_PASSWORD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if [ "$REGISTRY" != ghcr.io ] && [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "::warning::No registry login in the verify job (the OpenBao login needs id-token, which this job must not have); pass registry_username and registry_password for a private registry"
+          fi
+      - if: steps.need.outputs.login == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username }}
+          password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password }}
       - name: Scan image
         uses: $/.github/actions/trivy-image
         with:
-          image: ${{ steps.name.outputs.image }}@${{ steps.push.outputs.digest }}
-          registry-username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username || steps.openbao.outputs.REGISTRY_USERNAME }}
-          registry-password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password || steps.openbao.outputs.REGISTRY_TOKEN }}
+          image: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
+          registry-username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username }}
+          registry-password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password }}
           ignore-file: ${{ inputs.ignore-file }}
-          title: ${{ steps.name.outputs.image }}
+          title: ${{ needs.build.outputs.image }}
       - name: Smoke
         if: inputs.smoke != ''
         env:
           SMOKE: ${{ inputs.smoke }}
-          IMAGE: ${{ steps.name.outputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
         run: |
           IMAGE_REF="$IMAGE@$DIGEST"
           TAG="$(head -n1 <<< "$TAGS")"
@@ -402,21 +451,63 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-publish-smoke-${{ steps.commit.outputs.sha }}
+          name: image-publish-smoke-${{ needs.build.outputs.sha }}
           path: ${{ inputs.smoke-artifact }}
           if-no-files-found: ignore
           retention-days: 3
           overwrite: true
+
+  # Tag and sign: this job's only inputs from the caller are the digest, image name and tags that `build`
+  # output after `verify` passed. It has no checkout and runs no caller-supplied command, so it is the
+  # only job with `id-token: write` besides `build`'s OpenBao login, and the only one that signs.
+  release:
+    name: Tag and sign image
+    needs: [build, verify]
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      packages: write # The tags on ghcr.io.
+      id-token: write # cosign's keyless signature, and the OpenBao registry login.
+    steps:
+      - id: need
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          REGISTRY_PASSWORD: ${{ secrets.registry_password }}
+        run: echo "registry=$([ "$REGISTRY" != ghcr.io ] && [ -z "$REGISTRY_PASSWORD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - id: openbao
+        if: steps.need.outputs.registry == 'true'
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: https://secret.eclean.gg
+          method: jwt
+          role: ci-${{ github.event.repository.name }}
+          jwtGithubAudience: https://secret.eclean.gg
+          exportEnv: false
+          # vault-action splits secrets on semicolons, not on lines.
+          secrets: |
+            kv/data/ci/${{ github.event.repository.name }}/forgejo-registry username | REGISTRY_USERNAME ;
+            kv/data/ci/${{ github.event.repository.name }}/forgejo-registry token | REGISTRY_TOKEN
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username || steps.openbao.outputs.REGISTRY_USERNAME }}
+          password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password || steps.openbao.outputs.REGISTRY_TOKEN }}
       # Scan and smoke passed: point the tags at the digest (a registry-side copy of the index, so the
       # digest and its attestations stay as built).
       - name: Tag
         env:
-          IMAGE: ${{ steps.name.outputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
         run: |
+          # The values are the caller's by way of `build`; only an image digest and tags of this image pass.
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "::error::Not an image digest: $DIGEST"; exit 1; fi
           args=()
-          while IFS= read -r t; do [ -n "$t" ] && args+=(--tag "$t"); done <<< "$TAGS"
+          while IFS= read -r t; do
+            [ -n "$t" ] || continue
+            if [[ "$t" != "$IMAGE":* ]]; then echo "::error::$t is not a tag of $IMAGE"; exit 1; fi
+            args+=(--tag "$t")
+          done <<< "$TAGS"
           docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
           # A tag names the built digest when its manifest, byte for byte, hashes to it (the index carries
           # the attestations, so they are the same too; checked on the digest above). The raw manifest is
@@ -430,9 +521,9 @@ jobs:
       # Keyless: the certificate binds the signature to this workflow through GitHub's OIDC identity.
       - name: Sign
         env:
-          IMAGE: ${{ steps.name.outputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
         run: |
           cosign sign --yes "$IMAGE@$DIGEST"
           cosign verify "$IMAGE@$DIGEST" \
@@ -446,11 +537,37 @@ jobs:
             echo
             while IFS= read -r t; do echo "- \`$t\`"; done <<< "$TAGS"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The caller's `verify` command, after the tags and the signature. Caller code, so no `id-token`.
+  after-release:
+    name: Verify published image
+    if: inputs.verify != ''
+    needs: [build, release]
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      packages: read # The pull from ghcr.io.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: need
+        env:
+          REGISTRY: ${{ inputs.registry }}
+          REGISTRY_PASSWORD: ${{ secrets.registry_password }}
+        run: echo "login=$([ "$REGISTRY" = ghcr.io ] || [ -n "$REGISTRY_PASSWORD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.need.outputs.login == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.registry == 'ghcr.io' && github.actor || secrets.registry_username }}
+          password: ${{ inputs.registry == 'ghcr.io' && github.token || secrets.registry_password }}
       - name: Verify
-        if: inputs.verify != ''
         env:
           VERIFY: ${{ inputs.verify }}
-          IMAGE: ${{ steps.name.outputs.image }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          TAGS: ${{ steps.tags.outputs.tags }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
         run: bash -eo pipefail -c "$VERIFY"

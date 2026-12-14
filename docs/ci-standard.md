@@ -436,6 +436,26 @@ registry for `package-prune`. A tarball is not scanned instead because the docke
 image index and Trivy does not read an OCI archive: the pushed digest is what gets the tags, so it is what
 is scanned.
 
+SLSA Build L3: no job that can request an OIDC token runs code from the caller. Four jobs, each with its
+own permissions:
+
+| Job | Permissions | Runs |
+| --- | --- | --- |
+| `build` | `contents: read`, `packages: write`, `id-token: write` | Checkout, tag rules, OpenBao logins, the BuildKit build and push by digest. No caller command |
+| `verify` | `contents: read`, `packages: read` | Trivy and the caller's `smoke`. Failing stops everything after it |
+| `release` | `packages: write`, `id-token: write` | Registry-side tag copy and the cosign signature. No checkout, no caller command |
+| `after-release` | `contents: read`, `packages: read` | The caller's `verify` command, when set |
+
+The signing job's only inputs from the caller are the digest, image name and tags that `build` output, checked
+for shape before use. The certificate still names this workflow, so the `cosign verify` below is unchanged.
+Residual risk: `build` holds `id-token: write` for the OpenBao logins (Forgejo registry, `forgejo-npm`), and a
+job's permissions cannot depend on a caller's inputs. The caller's Dockerfile runs inside BuildKit's containers,
+which are not given the runner's `ACTIONS_ID_TOKEN_REQUEST_*` variables, and no caller command runs in `build`;
+what remains is a BuildKit or container escape. A token from `build` would need the OpenBao audience or this
+workflow's identity, and the signature is made only in `release`. `verify` has no OpenBao login (it needs
+`id-token`): on a registry that is not ghcr.io pass `registry_username` and `registry_password` for a private
+image, or its pull fails.
+
 The workflow is public and holds no secret. Defaults are for a public repo: `ghcr.io` with the workflow
 token, on a GitHub-hosted runner. A private repo publishes to Forgejo on the self-hosted pool: `registry:
 git.eclean.gg` and `runs-on: ''`; the registry login is then fetched from OpenBao inside the workflow (role
@@ -467,15 +487,15 @@ tags for every other merge, nothing for pull requests.
 | `layer-compression` | `zstd` | Or `gzip` |
 | `cache-scope` | repo name | GitHub Actions cache scope on hosted runners (self-hosted daemons keep their own cache) |
 | `ignore-file` | `.trivyignore` | Trivy ignore file, every entry with a reason |
-| `smoke` | empty | Shell command on the pushed digest before tagging: `IMAGE_REF` (`<image>@<digest>`, already pulled), `IMAGE`, `DIGEST`, `TAG` |
+| `smoke` | empty | Shell command on the pushed digest before tagging, in the `verify` job (no `id-token`): `IMAGE_REF` (`<image>@<digest>`, already pulled), `IMAGE`, `DIGEST`, `TAG` |
 | `smoke-artifact` | empty | Path glob uploaded (3 days) after the smoke command |
-| `verify` | empty | Shell command after tagging and signing: `IMAGE`, `DIGEST`, `TAGS` |
+| `verify` | empty | Shell command after tagging and signing, in the `after-release` job (no `id-token`): `IMAGE`, `DIGEST`, `TAGS` |
 | `concurrency-group` | `image-publish-<repo>-<ref>` | Runs queue, never cancel |
 | `heavy-slots` | `true` | [Heavy-job slot](#heavy-job-slots) before the build |
-| `timeout-minutes` | `90` | Job limit |
+| `timeout-minutes` | `90` | Limit of each job |
 
 Secrets (all optional): `forgejo_packages_token` (replaces the `forgejo-npm` fetch), `registry_username`,
-`registry_password` (replace the OpenBao registry login). Outputs: `digest`, `image`, `tags`.
+`registry_password` (replace the OpenBao registry login; needed for `verify` and `after-release` on a private registry). Outputs: `digest`, `image`, `tags`.
 
 Verify a signature: `cosign verify <image>@<digest> --certificate-identity-regexp
 '^https://github\.com/ecleangg/\.github/\.github/workflows/image-publish\.yml@'
