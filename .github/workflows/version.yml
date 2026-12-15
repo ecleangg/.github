@@ -147,7 +147,8 @@ jobs:
           if [ -n "$EXPLICIT" ]; then
             bump=explicit
             # A tag on another commit means this version is released already; on this one, a rerun.
-            at="$(gh api "repos/$REPO/git/ref/tags/$PREFIX$EXPLICIT" --jq .object.sha 2> /dev/null || true)"
+            # A missing tag is a 404, whose body gh prints to stdout even with --jq: only a success counts.
+            at="$(gh api "repos/$REPO/git/ref/tags/$PREFIX$EXPLICIT" --jq .object.sha 2> /dev/null)" || at=""
             if [ -n "$at" ] && [ "$at" != "$EVENT_SHA" ]; then bump=none; fi
           fi
           re='^([a-z]+)(\([^)]*\))?(!)?: '
@@ -226,7 +227,7 @@ jobs:
           if [ -z "$existing" ]; then gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent; fi
           args=(--verify-tag --title "$tag")
           if [ -n "$EXPLICIT" ]; then
-            pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0] | select(. != null) | "\(.title) (#\(.number))\n\n\(.body // "")"' || true)"
+            pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0] | select(. != null) | "\(.title) (#\(.number))\n\n\(.body // "")"')" || pr=""
             args+=(--notes "${pr:-$message}" --latest=false)
           else
             args+=(--generate-notes)
