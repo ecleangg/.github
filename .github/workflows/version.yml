@@ -236,6 +236,9 @@ jobs:
           fi
           [ "$DRAFT" != true ] || args+=(--draft)
           gh release create --repo "$REPO" "$tag" "${args[@]}"
-          info="$(release_of)"
+          # The list API can lag a just-created draft by a few seconds; without its id and draft flag the
+          # caller never publishes it.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do info="$(release_of)"; [ -n "$info" ] && break; sleep 3; done
+          [ -n "$info" ] || { echo "::error::Release $tag was created but does not show in the list"; exit 1; }
           out released true; out release-id "${info% *}"; out draft "${info#* }"
           summary "Released \`$tag\` ($bump) from \`$title\`${DRAFT:+ (draft: $DRAFT)}."
