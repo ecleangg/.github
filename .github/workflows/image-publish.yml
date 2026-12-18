@@ -319,9 +319,11 @@ jobs:
         env:
           BUILDER: ${{ steps.name.outputs.builder }}
         run: |
-          # Created once per host; another job may create it at the same moment.
+          # Created once per host; another job may create it at the same moment. On the host network it
+          # resolves names through the runner's /etc/hosts, which sends our registry (git.eclean.gg) to
+          # the gateways rather than through Cloudflare Access (that answers a push with a login redirect).
           docker buildx inspect "$BUILDER" > /dev/null 2>&1 \
-            || docker buildx create --name "$BUILDER" --driver docker-container > /dev/null 2>&1 \
+            || docker buildx create --name "$BUILDER" --driver docker-container --driver-opt network=host > /dev/null 2>&1 \
             || true
           docker buildx inspect --bootstrap "$BUILDER" > /dev/null
       - if: steps.name.outputs.builder == ''
