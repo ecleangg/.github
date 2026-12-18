@@ -268,7 +268,7 @@ jobs:
       # runners, where an installed version is not fetched again, and an atomic rename per binary).
       - name: Install cargo tools
         if: (steps.run.outputs.code == 'true' || inputs.audit != '') && inputs.tools != ''
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: ${{ inputs.tools }}
       - name: Bun (GitHub-hosted runners)
