@@ -16,4 +16,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: ecleangg/.github/.github/workflows/pr-hygiene.yml@ea9a923e71d529f65f32139862aa599edb6db88c # main
+    uses: ecleangg/.github/.github/workflows/pr-hygiene.yml@ea7ba474c7a2cd50f8cba26dd43d81f20f871b8e # main
