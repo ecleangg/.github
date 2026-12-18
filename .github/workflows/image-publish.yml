@@ -365,6 +365,27 @@ jobs:
         with:
           slots-linux: ${{ vars.CI_HEAVY_SLOTS_LINUX }}
           slots-windows: ${{ vars.CI_HEAVY_SLOTS_WINDOWS }}
+      # The build itself, into the builder's cache only. BuildKit asks the client's session for the
+      # registry login only when it pushes, and drops a session whose healthcheck fails twice; a long
+      # build that loads the host (an hour of release Rust on ci-01) loses it, and the push then fails
+      # with "no active session". The push below reruns this all from cache in a session of its own.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.file }}
+          target: ${{ inputs.target }}
+          build-args: ${{ steps.commit.outputs.build-args }}
+          builder: ${{ steps.name.outputs.builder }}
+          platforms: linux/amd64
+          pull: true
+          push: false
+          outputs: type=cacheonly
+          provenance: false
+          sbom: false
+          cache-from: ${{ steps.name.outputs.cache-from }}
+          github-token: ""
+          secrets: ${{ steps.name.outputs.secrets }}
       # One build, pushed by digest and untagged (`tags` would turn it into a tagged push, which
       # push-by-digest rejects), with SLSA v1 provenance asked for by version so its layout never depends
       # on the builder's default, and the SBOM from a pinned scanner.
