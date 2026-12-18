@@ -227,6 +227,34 @@
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
     {
+      "description": "zizmor pinned release binary (amd64) in security.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/security\\.yml$/"
+      ],
+      "matchStrings": [
+        "ZIZMOR_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?ZIZMOR_SHA256_AMD64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "zizmorcore/zizmor",
+      "packageNameTemplate": "zizmorcore/zizmor",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "description": "zizmor pinned release binary (arm64) in security.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/security\\.yml$/"
+      ],
+      "matchStrings": [
+        "ZIZMOR_VERSION:\\s*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?[\\s\\S]*?ZIZMOR_SHA256_ARM64:\\s*(?<currentDigest>[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "zizmorcore/zizmor",
+      "packageNameTemplate": "zizmorcore/zizmor",
+      "datasourceTemplate": "github-release-attachments",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
       "description": "Trivy pinned release binary (amd64) in security.yml and actions/trivy-image",
       "customType": "regex",
       "managerFilePatterns": [
