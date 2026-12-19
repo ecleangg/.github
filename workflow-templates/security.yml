@@ -21,7 +21,7 @@ jobs:
   security:
     permissions:
       contents: read
-    uses: ecleangg/.github/.github/workflows/security.yml@09ef86358dd94857c71d5b1bc85938b7114571df # main
+    uses: ecleangg/.github/.github/workflows/security.yml@73c2e4c64b8c6d2a3ff5dc6412fdcf82d2196862 # main
     with:
       workflows: true
       secrets: true
