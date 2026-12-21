@@ -82,7 +82,7 @@ Production deploys run on a dedicated deploy-only runner (`self-hosted`, `Linux`
 
 A runner host executes more concurrent runner lanes than its CPU budget can sustain for heavy builds. Rust builds and tests (`rust-ci`), browser E2E (`bun-ci` with `playwright-browsers`), and Docker builds (`docker-build`) therefore acquire a slot via [`actions/host-slot`](#actionshost-slot) before starting heavy work. At most N heavy jobs run at once on a host; extra jobs wait without burning CPU. Lint, format, secret scans, actionlint, and other light jobs stay fully parallel. Pass `heavy-slots: false` on a workflow to opt out.
 
-Slot counts come from the `CI_HEAVY_SLOTS_LINUX` (default `3`) and `CI_HEAVY_SLOTS_WINDOWS` (default `2`) variables at the repo or org level; `0` disables the limit. A GitHub Actions concurrency group cannot replace this because it holds only one running and one pending job and cancels the rest (`queue: max` only serializes, which `rust-ci`'s `concurrency-group` uses for Compose stacks).
+Slot counts come from the `CI_HEAVY_SLOTS_LINUX` (default `3`) and `CI_HEAVY_SLOTS_WINDOWS` (default `2`) variables at the repo or org level; `0` disables the limit. A GitHub Actions concurrency group cannot replace this because it holds only one running and one pending job and cancels the rest (`queue: max` has no effect).
 
 ## Artifacts
 
@@ -289,7 +289,7 @@ must grant it). The coverage comment is posted by [`pr-comments`](#pr-comments).
 | `compose-file` | empty | Compose file (relative to `working-directory`): `docker compose up -d --wait` before the tests, `down -v` at the end |
 | `compose-profiles` | empty | Comma- or space-separated profiles to enable |
 | `compose-project` | `<repo>-<run id>-<job>` | Compose project name (`COMPOSE_PROJECT_NAME`, lowercased) so parallel runs do not collide |
-| `concurrency-group` | empty | Serializes `Verify` jobs sharing the group (`queue: max`); needed when the Compose file has fixed container names or ports |
+| `concurrency-group` | empty | Makes `Verify` jobs sharing the group wait for each other (one running, one pending, older pending ones are cancelled); for Compose files with fixed container names or ports |
 | `format` | `cargo fmt --all --check` | Format check |
 | `lint` | `cargo clippy $PACKAGES --all-targets --locked -- -D warnings` | `$PACKAGES` is `-p a -p b` or `--workspace` |
 | `test` | `cargo test $PACKAGES --locked` | Test command |

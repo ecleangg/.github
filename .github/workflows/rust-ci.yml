@@ -91,7 +91,7 @@ on:
         type: string
         default: ""
       concurrency-group:
-        description: "Serialize verify jobs sharing this group (queue: max), e.g. when the Compose file uses fixed container names or ports; empty: no limit"
+        description: "Jobs sharing this group wait for each other (GitHub keeps one running and one pending, and cancels older pending ones), e.g. when the Compose file uses fixed container names or ports; empty: no limit"
         type: string
         default: ""
       format:
@@ -154,10 +154,13 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (toJSON(github.event.repository.private) == 'false' && 'ubuntu-24.04' || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]'))) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # Without a group the key is unique to this run, so nothing queues.
+    # Without `concurrency-group` the key is unique to the call (the run, plus the inputs that tell calls of one
+    # caller run apart: cache-key, working-directory, coverage-name), so the calls of a run do not wait for each
+    # other. A shared run-only key made them run one at a time. GitHub keeps one running and one pending job per
+    # group and cancels older pending ones, so a shared `concurrency-group` can cancel jobs: only for Compose files
+    # with fixed names or ports, with at most two calls sharing it.
     concurrency:
-      group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('rust-ci-{0}-{1}', github.run_id, github.run_attempt) }}
-      queue: max
+      group: ${{ inputs.concurrency-group != '' && inputs.concurrency-group || format('rust-ci-{0}-{1}-{2}-{3}-{4}', github.run_id, github.run_attempt, inputs.cache-key, inputs.working-directory, inputs.coverage-name) }}
     permissions:
       contents: read
       actions: read
