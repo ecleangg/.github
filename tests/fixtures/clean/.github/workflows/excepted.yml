@@ -1,4 +1,4 @@
-# Uses what config/actionlint.yaml excepts (concurrency.queue and a runner pool label), so the clean
+# Uses what config/actionlint.yaml excepts (concurrency.queue and runner labels), so the clean
 # fixtures only pass when the central actionlint config is loaded.
 name: excepted
 on: push
@@ -10,4 +10,12 @@ jobs:
   hello:
     runs-on: [self-hosted, Linux, X64, heavy]
     steps:
+  sized:
+    runs-on: [self-hosted, Linux, X64, eclean, small]
+    steps:
+      - run: echo sized
+  large:
+    runs-on: [self-hosted, Linux, X64, eclean, large]
+    steps:
+      - run: echo large
       - run: echo hello
