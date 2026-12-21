@@ -10,6 +10,7 @@ jobs:
   hello:
     runs-on: [self-hosted, Linux, X64, heavy]
     steps:
+      - run: echo hello
   sized:
     runs-on: [self-hosted, Linux, X64, eclean, small]
     steps:
@@ -18,4 +19,3 @@ jobs:
     runs-on: [self-hosted, Linux, X64, eclean, large]
     steps:
       - run: echo large
-      - run: echo hello
