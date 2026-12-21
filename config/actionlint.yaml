@@ -15,6 +15,10 @@ self-hosted-runner:
     - light
     # Deploy-only runner (see docs/ci-standard.md#deploy-runner).
     - deploy
+    # CI runner group labels (the ephemeral Linux runners: `eclean` plus a size, `small` or `large`).
+    - eclean
+    - small
+    - large
 
 paths:
   .github/workflows/**/*.{yml,yaml}:
