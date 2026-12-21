@@ -8,13 +8,21 @@ if [ "$INPUT_BACKEND" != remote ] && [ -n "${CI_LOCAL_CACHE:-}" ] && [ -d "$CI_L
 fi
 [ "$INPUT_BACKEND" != local ] || [ "$local" = true ] || { echo "::error::backend local, but CI_LOCAL_CACHE is not a writable directory"; exit 1; }
 echo "local=$local" >> "$GITHUB_OUTPUT"
-# actions/cache resolves relative paths against the workspace, not working-directory.
+# actions/cache resolves relative paths against the workspace, not working-directory, and refuses a path with a
+# `.` segment ("Relative pathing '.' and '..' is not allowed": the save then does nothing). rust-ci passes
+# "<workspace>/." as the working directory, so drop trailing `/.` and `/` before joining.
+wd="$INPUT_WORKING_DIRECTORY"
+while [ "${wd%/.}" != "$wd" ] || { [ "${wd%/}" != "$wd" ] && [ "$wd" != / ]; }; do
+  wd="${wd%/.}"
+  [ "$wd" = / ] || wd="${wd%/}"
+done
 {
   echo "paths<<ECLEAN_PATHS_EOF"
   while IFS= read -r p; do
     p="${p#"${p%%[![:space:]]*}"}"
     [ -n "$p" ] || continue
-    printf '%s/%s\n' "$INPUT_WORKING_DIRECTORY" "$p"
+    while [ "${p#./}" != "$p" ]; do p="${p#./}"; done
+    printf '%s/%s\n' "${wd%/}" "$p"
   done <<< "$INPUT_PATH"
   echo "ECLEAN_PATHS_EOF"
 } >> "$GITHUB_OUTPUT"
