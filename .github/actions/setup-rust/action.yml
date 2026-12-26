@@ -19,7 +19,7 @@ inputs:
   rustup-version:
     description: "rustup release to bootstrap with when the runner has no rustup"
     required: false
-    default: 1.29.3 # renovate: datasource=github-tags depName=rust-lang/rustup
+    default: 1.29.4 # renovate: datasource=github-tags depName=rust-lang/rustup
 runs:
   using: composite
   steps:

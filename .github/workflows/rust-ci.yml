@@ -271,7 +271,7 @@ jobs:
       # runners, where an installed version is not fetched again, and an atomic rename per binary).
       - name: Install cargo tools
         if: (steps.run.outputs.code == 'true' || inputs.audit != '') && inputs.tools != ''
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: ${{ inputs.tools }}
       - name: Bun (GitHub-hosted runners)
@@ -358,7 +358,7 @@ jobs:
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Coverage summary
         if: ${{ !cancelled() && steps.coverage.outcome == 'success' && hashFiles(format('{0}/{1}', inputs.working-directory, inputs.coverage-file)) != '' }}
         uses: $/.github/actions/coverage-summary
