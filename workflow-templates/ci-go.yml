@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: read
       actions: read # Coverage baseline.
-    uses: ecleangg/.github/.github/workflows/go-ci.yml@279d90eaef504e8ba2e951ba4fe6862fcb605912 # main
+    uses: ecleangg/.github/.github/workflows/go-ci.yml@665228a9f43933a2af18ed822cbe0a56b1e5cb91 # main
     with:
       tools: golang.org/x/vuln/cmd/govulncheck@v1.1.4
       audit: govulncheck ./...
