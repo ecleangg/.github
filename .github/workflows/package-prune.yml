@@ -85,7 +85,7 @@ jobs:
       - name: Node.js (helper scripts)
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - uses: $/.github/actions/package-prune
         with:
           packages: ${{ inputs.packages }}
