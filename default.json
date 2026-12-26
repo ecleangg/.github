@@ -57,17 +57,26 @@
   },
   "packageRules": [
     {
-      "description": "SvelteKit and svelte-check call TypeScript's JS API (ts.sys), which TypeScript 7 no longer ships; the SvelteKit repos get tsc 7 from @typescript/native instead",
+      "description": "SvelteKit and svelte-check call TypeScript's JS API (ts.sys), which TypeScript 7 no longer ships; these repos get tsc 7 from @typescript/native instead",
       "matchRepositories": [
         "ecleangg/control-center",
         "ecleangg/desktop-app",
-        "ecleangg/ui",
-        "ecleangg/website"
+        "ecleangg/ui"
       ],
       "matchPackageNames": [
         "typescript"
       ],
       "allowedVersions": "<7"
+    },
+    {
+      "description": "Svelte minors after 5.57 break the website's build; raise the range by hand",
+      "matchRepositories": [
+        "ecleangg/website"
+      ],
+      "matchPackageNames": [
+        "svelte"
+      ],
+      "allowedVersions": "<5.58"
     },
     {
       "description": "Majors get their own PR per package, except GitHub Actions which move together",
