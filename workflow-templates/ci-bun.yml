@@ -21,7 +21,7 @@ jobs:
       contents: read
       packages: read
       actions: read
-    uses: ecleangg/.github/.github/workflows/bun-ci.yml@73ba8431efa19e84f5f03c33b5a848edb2c657c1 # main
+    uses: ecleangg/.github/.github/workflows/bun-ci.yml@8095edfae6a2863689f9cf43794990653eb04000 # main
     with:
       format: ci-scope --full "bun run format:check" -- bunx oxfmt --check
       lint: bunx oxlint
