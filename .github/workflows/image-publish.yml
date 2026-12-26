@@ -8,7 +8,7 @@
 # docker exporter rejects an image index) and Trivy does not read an OCI archive, so a tarball and the
 # pushed image would be two different artifacts. Scanning the digest that gets the tags is the strongest
 # form of "what is scanned is what is published". If scan or smoke fails, the untagged digest stays in the
-# registry for package-prune; nothing is tagged or signed.
+# registry; nothing is tagged or signed.
 #
 # SLSA Build L3, for ghcr.io (and any registry with the registry_* secrets): the provenance and the
 # signature cannot be forged by the caller's build steps. Four jobs:
@@ -55,7 +55,7 @@ on:
   workflow_call:
     inputs:
       runs-on:
-        description: 'Runner label, or a JSON array of labels; needs Docker. Default GitHub-hosted, for public repos; a private repo passes an empty string for the self-hosted Linux pool (with the variable CI_RUNNER_POOLS on, its `heavy` label) or a JSON array'
+        description: 'Runner label, or a JSON array of labels; needs Docker. Default GitHub-hosted, for public repos; a private repo passes an empty string for the self-hosted Linux pool or a JSON array'
         type: string
         default: ubuntu-24.04
       registry:
@@ -191,7 +191,7 @@ jobs:
   # the OpenBao registry login (`single`) it also runs the steps from the scan on, as one job.
   build:
     name: Build image
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
@@ -255,8 +255,8 @@ jobs:
         run: |
           echo "registry=$([ "$REGISTRY" != ghcr.io ] && [ -z "$REGISTRY_PASSWORD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "npm=$([ "$FORGEJO_NPM" = true ] && [ -z "$FORGEJO_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      # The registry login for anything but ghcr.io, from the caller's OpenBao role (ci-<repo>, in
-      # containers/podman/stacks/openbao/stack.yml) unless the caller passed one.
+      # The registry login for anything but ghcr.io, from the caller's OpenBao role (ci-<repo>)
+      # unless the caller passed one.
       - id: openbao
         if: steps.need.outputs.registry == 'true'
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -513,7 +513,7 @@ jobs:
     name: Scan and smoke-test image
     if: needs.build.outputs.single != 'true'
     needs: build
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
@@ -569,7 +569,7 @@ jobs:
     name: Tag and sign image
     if: needs.build.outputs.single != 'true'
     needs: [build, verify]
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       packages: write # The tags on ghcr.io.
@@ -631,7 +631,7 @@ jobs:
     name: Verify published image
     if: needs.build.outputs.single != 'true' && inputs.verify != ''
     needs: [build, release]
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]')) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read

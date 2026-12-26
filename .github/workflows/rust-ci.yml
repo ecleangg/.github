@@ -34,7 +34,7 @@ on:
   workflow_call:
     inputs:
       runs-on:
-        description: 'Runner label, or a JSON array of labels. Empty: `ubuntu-24.04` in a public repository, else the self-hosted Linux pool; with the variable CI_RUNNER_POOLS on, also its `heavy` label'
+        description: 'Runner label, or a JSON array of labels. Empty: `ubuntu-24.04` in a public repository, else the self-hosted Linux pool'
         type: string
         default: ''
       working-directory:
@@ -152,7 +152,7 @@ jobs:
   verify:
     name: Verify
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (toJSON(github.event.repository.private) == 'false' && 'ubuntu-24.04' || (vars.CI_RUNNER_POOLS == 'on' && fromJSON(format('["self-hosted","Linux","X64","{0}"]', 'heavy')) || fromJSON('["self-hosted","Linux","X64"]'))) }}
+    runs-on: ${{ startsWith(inputs.runs-on, '[') && fromJSON(inputs.runs-on) || inputs.runs-on || (toJSON(github.event.repository.private) == 'false' && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64"]')) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Without `concurrency-group` the key is unique to the call (the run, plus the inputs that tell calls of one
     # caller run apart: cache-key, working-directory, coverage-name), so the calls of a run do not wait for each

@@ -20,7 +20,6 @@ Private repos run on the self-hosted Linux pool by default; public repos run on 
 | [`pr-hygiene.yml`](docs/ci-standard.md#pr-hygiene) | Conventional Commits title check (drives release bumps; product files require `fix`/`feat`) and labels |
 | [`version.yml`](docs/ci-standard.md#version) | PR-driven versioning: draft preview on PRs, tag and published release on merge ([details](docs/ci-standard.md#versioning-and-pinning)) |
 | [`repo-health.yml`](docs/ci-standard.md#repo-health) | Weekly housekeeping: standard files, stale items, old run logs, artifacts, and caches |
-| [`package-prune.yml`](docs/ci-standard.md#package-prune) | Daily and post-publish pruning of container and npm versions (keeps latest and anything pinned) |
 
 ## Composite actions
 
