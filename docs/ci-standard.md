@@ -411,6 +411,7 @@ Permissions: `contents: read`.
 | `reproducible` | `false` | `SOURCE_DATE_EPOCH` (commit time) as a build argument and rewritten layer timestamps, as `image-publish.yml` builds |
 | `smoke` | empty | Shell command run after the scan with the image loaded into Docker as `<name>:ci`, that reference in `IMAGE_REF` |
 | `smoke-artifact` | empty | Path glob uploaded (1 day) after the smoke command, pass or fail |
+| `remote-builder` | `false` | Build on the CI's buildkitd ([`actions/remote-builder`](#actionsremote-builder)) |
 | `heavy-slots` | `true` | Queue for a [heavy-job slot](#heavy-job-slots) before the build |
 | `timeout-minutes` | `45` | Job limit |
 
@@ -495,6 +496,7 @@ tags for every other merge, nothing for pull requests.
 | `smoke-artifact` | empty | Path glob uploaded (3 days) after the smoke command |
 | `verify` | empty | Shell command after tagging and signing, in the `after-release` job (no `id-token`; the `build` job on the OpenBao registry login): `IMAGE`, `DIGEST`, `TAGS` |
 | `concurrency-group` | `image-publish-<repo>-<ref>` | Runs queue, never cancel |
+| `remote-builder` | `false` | Build on the CI's buildkitd ([`actions/remote-builder`](#actionsremote-builder)) |
 | `heavy-slots` | `true` | [Heavy-job slot](#heavy-job-slots) before the build |
 | `timeout-minutes` | `90` | Limit of each job |
 
@@ -1119,6 +1121,20 @@ The script behind [`package-prune.yml`](#package-prune) (`prune.js`, with `plan.
 and unit tests in `plan.test.js` over `tests/fixtures/package-prune`). Needs Node 18 or later and git.
 Inputs: `packages`, `token`, `pin-token` (required), `dry-run`, `keep-latest`, `max-deletions`,
 `min-age-hours`, `pin-repos`, `consumer-repos`, `require-pins`, as in the workflow. Dry run by default.
+
+#### actions/remote-builder
+
+Creates a buildx builder on the CI's shared buildkitd when the runner gave the job `BUILDKIT_ENDPOINT`,
+`BUILDKIT_SERVERNAME` and the client pair in `BUILDKIT_CERT_DIR` (infra `docs/runbooks/ci-services.md`), and
+the daemon answers within `timeout-seconds` (30). Output `name` is empty otherwise, with a warning when the
+daemon was expected, and the caller builds locally. A daemon that dies during a build fails the build.
+
+`docker-build.yml` and `image-publish.yml` use it with `remote-builder: true`. It is opt-in because:
+
+- Layers and `RUN --mount=type=cache` directories are shared by every job of every repository that uses it,
+  so a pull request can write what a release build reads.
+- The daemon has less CPU and memory than a large runner and serves all builds at once: check a heavy
+  build's peak memory before turning it on.
 
 #### actions/sbom
 
