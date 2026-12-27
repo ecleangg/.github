@@ -103,7 +103,7 @@ jobs:
       - name: Node.js
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -284,7 +284,7 @@ jobs:
       - name: Node.js
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Check out the full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -390,7 +390,7 @@ jobs:
       - name: Node.js
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -557,7 +557,7 @@ jobs:
       - name: Node.js
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -750,7 +750,7 @@ jobs:
       - name: Node.js
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
