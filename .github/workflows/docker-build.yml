@@ -6,6 +6,7 @@
 # BuildKit (buildx `docker` driver), whose layer cache and RUN --mount=type=cache directories persist
 # on the runner and are shared by every branch and job; the daemon's builder GC bounds them. On
 # GitHub-hosted runners the layer cache is the GitHub Actions cache, written from the default branch.
+# With `remote-builder` a self-hosted run builds on the CI's buildkitd instead, when it answers.
 name: Docker build
 
 on:
@@ -68,6 +69,10 @@ on:
         description: "Path glob uploaded as an artifact after the smoke command, pass or fail"
         type: string
         default: ""
+      remote-builder:
+        description: "Build on the CI's shared buildkitd (actions/remote-builder) on self-hosted runners; the local builder when it does not answer. Its cache is shared by every job that uses it, and it has less CPU and memory than a large runner"
+        type: boolean
+        default: false
       heavy-slots:
         description: "Queue for a host slot before the heavy steps, so a runner host does not run more than CI_HEAVY_SLOTS_* of these jobs at once (actions/host-slot)"
         type: boolean
@@ -146,6 +151,9 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: ${{ steps.cache.outputs.driver }}
+      - id: remote
+        if: fromJSON(steps.changes.outputs.matches).image && inputs.remote-builder
+        uses: $/.github/actions/remote-builder
       # Queues for one of the host's heavy slots (variables CI_HEAVY_SLOTS_LINUX / _WINDOWS, default 3 / 2),
       # so a host runs only that many image builds at once. See actions/host-slot.
       - name: Heavy-job slot
@@ -158,6 +166,7 @@ jobs:
         if: fromJSON(steps.changes.outputs.matches).image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
+          builder: ${{ steps.remote.outputs.name }}
           context: ${{ inputs.context }}
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}

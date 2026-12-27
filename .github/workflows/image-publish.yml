@@ -125,6 +125,10 @@ on:
         description: "Layer compression of the pushed image: zstd (smaller; needs Docker Engine 23+, containerd 1.5+ or Podman 4+ to pull) or gzip"
         type: string
         default: zstd
+      remote-builder:
+        description: "Build on the CI's shared buildkitd (actions/remote-builder) on self-hosted runners; the local builder when it does not answer. Its cache is shared by every job that uses it, and it has less CPU and memory than a large runner"
+        type: boolean
+        default: false
       cache-scope:
         description: "Name of the layer cache on GitHub-hosted runners (the self-hosted daemon keeps its own); default the repository name"
         type: string
@@ -314,8 +318,11 @@ jobs:
             echo "cache-from=type=gha,scope=$scope" >> "$GITHUB_OUTPUT"
             if [ "$WRITE" = true ]; then echo "cache-to=type=gha,scope=$scope,mode=max" >> "$GITHUB_OUTPUT"; fi
           fi
+      - id: remote
+        if: inputs.remote-builder
+        uses: $/.github/actions/remote-builder
       - name: Self-hosted BuildKit builder
-        if: steps.name.outputs.builder != ''
+        if: steps.name.outputs.builder != '' && steps.remote.outputs.name == ''
         env:
           BUILDER: ${{ steps.name.outputs.builder }}
         run: |
@@ -376,7 +383,7 @@ jobs:
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
           build-args: ${{ steps.commit.outputs.build-args }}
-          builder: ${{ steps.name.outputs.builder }}
+          builder: ${{ steps.remote.outputs.name || steps.name.outputs.builder }}
           platforms: linux/amd64
           pull: true
           push: false
@@ -400,7 +407,7 @@ jobs:
           file: ${{ inputs.file }}
           target: ${{ inputs.target }}
           build-args: ${{ steps.commit.outputs.build-args }}
-          builder: ${{ steps.name.outputs.builder }}
+          builder: ${{ steps.remote.outputs.name || steps.name.outputs.builder }}
           platforms: linux/amd64
           # Base images are digest-pinned where they can be; pull anyway so a moved tag is noticed.
           pull: true

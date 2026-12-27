@@ -50,6 +50,29 @@ jobs:
           persist-credentials: false
       - run: bash tests/changed-files/run.sh
 
+  remote-builder:
+    name: Remote builder falls back
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: none
+        uses: ./.github/actions/remote-builder
+      - id: unreachable
+        uses: ./.github/actions/remote-builder
+        env:
+          BUILDKIT_ENDPOINT: tcp://192.0.2.1:1234 # TEST-NET-1: nothing answers.
+          BUILDKIT_CERT_DIR: /nonexistent
+        with:
+          timeout-seconds: "10"
+      - env:
+          NONE: ${{ steps.none.outputs.name }}
+          UNREACHABLE: ${{ steps.unreachable.outputs.name }}
+        run: test -z "$NONE$UNREACHABLE"
+
   host-slot:
     name: host-slot action (${{ matrix.os }})
     if: ${{ !github.event.pull_request.draft }}
@@ -555,7 +578,7 @@ jobs:
 
   selftest:
     name: Self-test
-    needs: [parsers, helpers, toolchains, host-slot, local-cache, gate, assert-gate, security-self, security-clean, security-planted, assert-planted, coverage, sbom, image-scan, image-scheduled]
+    needs: [parsers, helpers, toolchains, remote-builder, host-slot, local-cache, gate, assert-gate, security-self, security-clean, security-planted, assert-planted, coverage, sbom, image-scan, image-scheduled]
     # Drafts run only security-self's day-one checks.
     if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim

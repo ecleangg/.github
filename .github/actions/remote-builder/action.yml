@@ -1,0 +1,39 @@
+name: Remote builder
+description: >-
+  Creates a buildx builder on the CI's shared buildkitd when the job was given one (BUILDKIT_ENDPOINT,
+  BUILDKIT_SERVERNAME and the client pair in BUILDKIT_CERT_DIR, from the runner manager) and it answers.
+  Otherwise the output is empty and the caller builds with its local builder, as before; an
+  unreachable or misconfigured daemon warns instead of failing the job. Linux runners.
+inputs:
+  timeout-seconds:
+    description: "How long the daemon has to answer"
+    required: false
+    default: "30"
+outputs:
+  name:
+    description: "The builder's name; empty when the local builder is to be used"
+    value: ${{ steps.create.outputs.name }}
+runs:
+  using: composite
+  steps:
+    - id: create
+      shell: bash
+      env:
+        TIMEOUT: ${{ inputs.timeout-seconds }}
+      run: |
+        [ -n "${BUILDKIT_ENDPOINT:-}" ] && [ -n "${BUILDKIT_CERT_DIR:-}" ] || {
+          echo "No remote BuildKit for this job: building locally."
+          exit 0
+        }
+        name=eclean-remote
+        opts="cacert=$BUILDKIT_CERT_DIR/ca.crt,cert=$BUILDKIT_CERT_DIR/client.crt,key=$BUILDKIT_CERT_DIR/client.key"
+        opts="$opts,servername=${BUILDKIT_SERVERNAME:-buildkitd}"
+        timeout "$TIMEOUT" docker buildx rm "$name" > /dev/null 2>&1 || true
+        # --bootstrap connects; `inspect` alone succeeds with a daemon that does not answer.
+        if timeout "$TIMEOUT" docker buildx create --name "$name" --driver remote --driver-opt "$opts" "$BUILDKIT_ENDPOINT" > /dev/null &&
+          timeout "$TIMEOUT" docker buildx inspect --bootstrap --timeout "${TIMEOUT}s" "$name"; then
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=buildkitd unreachable::$BUILDKIT_ENDPOINT did not answer: building locally, without the shared cache."
+          timeout "$TIMEOUT" docker buildx rm "$name" > /dev/null 2>&1 || true
+        fi
