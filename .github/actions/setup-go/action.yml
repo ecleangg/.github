@@ -3,9 +3,9 @@ description: >-
   Go at the version go.mod pins (its `toolchain` line, else `go`), from actions/setup-go. On the
   self-hosted runners the tool cache is persistent, so a hit costs about a second; the first install
   of a version runs under the tool lock because setup-go replaces the version's directory while
-  it extracts. GOTOOLCHAIN=local, so the pin is the only Go; the setup action's own cache is off
-  there (the runner's GOMODCACHE and GOCACHE are on its disk) and on GitHub-hosted runners. See
-  docs/ci-standard.md.
+  it extracts. GOTOOLCHAIN=local, so the pin is the only Go; the setup action's own cache keeps the
+  module and build caches, keyed by go.mod, on both kinds of runner: a self-hosted runner is a clone that is
+  thrown away, so nothing else keeps them. See docs/ci-standard.md.
 inputs:
   go-version-file:
     description: "go.mod (or go.work), relative to the workspace"
@@ -37,7 +37,7 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ inputs.go-version-file }}
-        cache: ${{ runner.environment == 'github-hosted' }}
+        cache: true
     - name: Release the lock
       if: always() && runner.environment == 'self-hosted'
       shell: bash

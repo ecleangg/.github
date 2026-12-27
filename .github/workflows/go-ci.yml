@@ -6,9 +6,9 @@
 #   every package importing them, directly or not ($PACKAGES; empty when no Go package changed).
 #   Pushes, schedules, manual runs and pull requests touching go.mod, go.sum or tool configuration
 #   check ./... .
-# - Go is the version go.mod pins (its `toolchain` line, else `go`), #   actions/setup-go in this repository: the self-hosted runners keep it in their persistent tool
-#   cache (installed under a lock), GitHub-hosted runners use the setup action's own cache. The
-#   runners have no Go of their own. Build and module caches are on the self-hosted runner's disk.
+# - Go is the version go.mod pins (its `toolchain` line, else `go`), from actions/setup-go in this
+#   repository: the self-hosted runners keep it in their tool cache (installed under a lock) and have
+#   no Go of their own. Build and module caches are the setup action's cache on both kinds of runner.
 name: Go CI
 
 on:
