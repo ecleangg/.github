@@ -6,14 +6,12 @@ Shared CI architecture, policies, and workflow reference for ecleangg repositori
 
 Runner placement follows repository visibility: public repositories run on GitHub-hosted runners, and private repositories run on self-hosted Linux or Windows pools. Every workflow accepts a `runs-on` input (a runner label such as `ubuntu-24.04` or a JSON array of labels). When left empty, each shared workflow selects a runner based on `github.event.repository.private`:
 
-- **Public repo:** `ubuntu-slim` for light jobs (`pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `package-prune`, `trivy-image-scheduled`, and all `security` jobs), `ubuntu-24.04` for everything else.
+- **Public repo:** `ubuntu-slim` for light jobs (`pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `trivy-image-scheduled`, and all `security` jobs), `ubuntu-24.04` for everything else.
 - **Private repo (or events without repository context):** the self-hosted Linux pool.
 
 | Pool | Labels | Use |
 | --- | --- | --- |
 | Linux | `["self-hosted","Linux","X64"]` (default) | General CI on ephemeral just-in-time Linux runners; deploys use a separate runner (see [Deploy runner](#deploy-runner)) |
-| Linux heavy | `["self-hosted","Linux","X64","heavy"]` | Builds, tests, E2E, and container image builds (opt-in; see [Runner pools](#runner-pools)) |
-| Linux light | `["self-hosted","Linux","X64","light"]` | Gates, lint, scans, hygiene, and aggregators (opt-in) |
 | Windows | `["self-hosted","Windows","X64"]` | Windows-only jobs that require no secrets |
 | GitHub-hosted | `ubuntu-24.04`, `ubuntu-slim` | Public repos (self-hosted pools do not serve them); this repo's self-test runs on `ubuntu-slim` |
 
@@ -54,25 +52,6 @@ reading it meanwhile, would race. The wrappers take a per-version file lock (`ac
 `flock`) around the install only; a hit skips the lock. On GitHub-hosted runners the setup actions behave
 as usual (their own cache, no lock). `actions/install-tool` is the generic checksummed download into the
 same cache.
-
-### Runner pools
-
-Self-hosted Linux runners are split into `heavy` and `light` pools so gates and linters never wait behind builds. Every runner also keeps the base `self-hosted`, `Linux`, and `X64` labels, so workflows requesting only those still run anywhere. When `runs-on` is empty, shared workflows route jobs by pool:
-
-| Pool | Jobs |
-| --- | --- |
-| `heavy` | `rust-ci`, `docker-build`, `verify`; `bun-ci` `verify` when `playwright-browsers` is set; `go-ci` when `postgres` is set |
-| `light` | `pr-gate`, `pr-hygiene`, `pr-comments`, `repo-health`, `package-prune`, `trivy-image-scheduled`, every `security` job; `bun-ci` (`verify` without Playwright, and `build`) and `go-ci` without `postgres` |
-
-Pool routing stays **off** until the `CI_RUNNER_POOLS` repo or org variable is set to `on`. When off, every job requests `["self-hosted","Linux","X64"]`. A caller's explicit `runs-on` always wins. Caller-defined jobs (such as a `changes` or summary job) are not routed automatically; give them `runs-on: [self-hosted, Linux, X64, light]` once pools are active.
-
-Cutover order (requesting a label no runner carries queues until timeout):
-
-1. Merge workflow changes; pinned callers see no behavior change.
-2. Roll out pool labels to the runner host and restart each runner when idle until `gh api orgs/ecleangg/actions/runners` shows both `heavy` and `light` runners online.
-3. Repin callers to the updated workflow release (still unchanged while `CI_RUNNER_POOLS` is unset).
-4. Set `CI_RUNNER_POOLS=on` on one repository, verify a run, then enable it at the org level. Unset or change the variable to roll back immediately without repinning.
-5. Once all callers are repinned, switch defaults to `["self-hosted","heavy"]` and `["self-hosted","light"]` and drop the base labels from the runners.
 
 ### Deploy runner
 
@@ -214,8 +193,8 @@ Release jobs set `cache-mode: none`: a release never restores a cache another jo
 ### Reusable workflows
 
 `ecleangg/.github/.github/workflows/<file>@<sha> # <ref>`. Every workflow has the input `runs-on`
-(default empty: `ubuntu-slim` or `ubuntu-24.04` in a public repository, else `["self-hosted","Linux","X64"]`
-plus the pool label when `CI_RUNNER_POOLS` is `on`, see [Runner pools](#runner-pools)); it is not repeated in the tables below. `outputs.result` of
+(default empty: `ubuntu-slim` or `ubuntu-24.04` in a public repository, else `["self-hosted","Linux","X64"]`);
+it is not repeated in the tables below. `outputs.result` of
 `bun-ci`, `rust-ci`, `go-ci` and `verify` is `success` or `failure`.
 
 #### bun-ci
@@ -433,7 +412,7 @@ provenance (`mode=max`) and an SBOM, scans that digest with `actions/trivy-image
 only if both pass adds the tags (`docker buildx imagetools create`, a registry-side copy: same digest,
 attestations stay), checks the digest is unchanged and the provenance is attached, then signs with cosign
 (keyless) and verifies. A vulnerable or broken image is never tagged; its untagged digest stays in the
-registry for `package-prune`. A tarball is not scanned instead because the docker exporter cannot export an
+registry. A tarball is not scanned instead because the docker exporter cannot export an
 image index and Trivy does not read an OCI archive: the pushed digest is what gets the tags, so it is what
 is scanned.
 
@@ -475,7 +454,7 @@ tags for every other merge, nothing for pull requests.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `runs-on` | `ubuntu-24.04` | Runner label or JSON array. Empty: the self-hosted Linux pool (`heavy` with `CI_RUNNER_POOLS` on) |
+| `runs-on` | `ubuntu-24.04` | Runner label or JSON array. Empty: the self-hosted Linux pool |
 | `registry` | `ghcr.io` | Or `git.eclean.gg` |
 | `image` | `<registry>/<owner>/<repo>` | Image name with registry |
 | `context`, `file`, `target` | `.`, `Dockerfile`, empty | Build |
@@ -752,7 +731,7 @@ A caller without assets leaves `draft` off and `version` publishes at once.
 #### repo-health
 
 `repo-health.yml`: weekly housekeeping in four independent jobs, each turned off by a boolean input
-(all default on). Packages are no longer pruned here: see [package-prune](#package-prune).
+(all default on).
 It opens no issue. Call it from a weekly `schedule` and `workflow_dispatch`.
 
 | Job | Input | Does |
@@ -785,7 +764,7 @@ are deleted with the workflow token.
 | `lookback-days` | `14` | Runs visited: created up to this many days before the cutoff (`0`: all). Keeps a weekly run from re-requesting logs already deleted |
 | `max-deletions` | `1000` | Cap on log and artifact deletions per run (API rate limits); the next run continues |
 | `cache-max-age-days` | `3` | Days without access after which a cache is deleted |
-| `packages`, `package-names`, `keep-versions` | | Deprecated and ignored (the `packages` job is gone); callers that still pass them keep working |
+| `packages` | `false` | Deprecated and ignored; callers that still pass it keep working |
 
 Runs are limited by the API to 1000 results per query; the job
 continues below the oldest run it saw, up to five queries.
@@ -804,85 +783,6 @@ jobs:
       actions: write
       id-token: write
     uses: ecleangg/.github/.github/workflows/repo-health.yml@<sha> # <ref>
-```
-
-#### package-prune
-
-`package-prune.yml`: keeps only the latest version of each container image and npm package of the org,
-plus everything still in use, and deletes the rest. One job; replaces the `packages` job of
-`repo-health.yml`, which ignored production pins and deleted versions part by part.
-
-- **KEEP** the newest build per image (newest `keep-latest` builds by creation time, and any build carrying
-  `latest`), and the newest npm version(s); every container build pinned by production, found as
-  `ghcr.io/<org>/<name>:<tag>@sha256:<digest>` (also tag-only and bare references) in
-  `<org>/containers` (`podman/stacks`) and `<org>/playbooks`; every npm version a consumer lockfile locks
-  (`bun.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), or the highest published version a
-  `package.json` range resolves to when no lockfile covers it, in every non-archived repository of the org;
-  anything younger than `min-age-hours`.
-- **DELETE** everything else, a container as a whole build: the tagged index, platform images, the buildx
-  attestation manifest, the cosign bundle and the referrers fallback-tag index `sha256-<digest>` go
-  together, found by walking the registry manifests (not by timestamps). A part reachable from a kept
-  build is never deleted. Unreachable untagged versions older than `min-age-hours` are orphans and go too.
-- **Fails closed.** Nothing is deleted, for any package of the run, when a pin source cannot be read or is
-  empty, a pinned digest or tag is not in the registry (the run names it), a registry call fails, the
-  image has no tagged build, or a package has no pin while `require-pins` is on. A build with any part
-  younger than `min-age-hours` waits. At most `max-deletions` versions per run; builds are never split,
-  the next run continues. Before and after deleting, the kept manifests are read from the registry.
-- **Report.** The job summary has a KEEP / DELETE / DEFER table with a reason per version and the commands
-  to restore every deleted version (GitHub restores a deleted package version for 30 days).
-- **Dry run by default.**
-
-Identities: the pin sources are read as eclean-ci[bot] with `contents: read` on every repository the app
-is installed on (OpenBao role `ci-<repository>`, bound to `refs/heads/main`: call it from a schedule,
-`workflow_dispatch` or `workflow_run` on the default branch). Without the app token the run stops with an
-error. Versions are listed and deleted, and the registry is read, with the workflow token
-(`packages: write`, for packages linked to the repository).
-
-Permissions: `contents: read`, `packages: write`, `id-token: write`.
-
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `packages` | required | `container:<name>` / `npm:<name>` lines (npm without the scope: `npm:ui` is `@ecleangg/ui`) |
-| `dry-run` | `true` | Only report |
-| `keep-latest` | `1` | Newest builds (npm: versions) kept per package |
-| `max-deletions` | `20` | Most versions deleted per run |
-| `min-age-hours` | `2` | Nothing younger is deleted (publishes in flight) |
-| `pin-repos` | empty | `owner/repo[:path]` lines scanned for container references; default `<org>/containers:podman/stacks` and `<org>/playbooks` |
-| `consumer-repos` | `*` | `owner/repo` lines whose manifests and lockfiles pin npm versions; `*`: every non-archived repository of the org |
-| `require-pins` | `true` | Abort when a container package has no pin |
-
-Call it daily and after each publish. A publishing repository adds `.github/workflows/package-prune.yml`
-(the workflow name below is the `name:` of its publish workflow). Scheduled and `workflow_run` runs are
-dry runs until the repository variable `PACKAGE_PRUNE_LIVE` is `true`; `workflow_dispatch` takes `dry-run`.
-
-```yaml
-name: Package prune
-on:
-  schedule:
-    - cron: "23 3 * * *" # daily, off the hour
-  workflow_dispatch:
-    inputs:
-      dry-run:
-        type: boolean
-        default: true
-  workflow_run: # zizmor: ignore[dangerous-triggers] reads and prunes packages only; runs no pull request code
-    workflows: ["Build and publish Docker image"]
-    types: [completed]
-permissions: {}
-concurrency:
-  group: package-prune
-  cancel-in-progress: false
-jobs:
-  prune:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request') }}
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-    uses: ecleangg/.github/.github/workflows/package-prune.yml@<sha> # <ref>
-    with:
-      packages: container:booky
-      dry-run: ${{ !((github.event_name == 'workflow_dispatch' && inputs.dry-run != true) || (github.event_name != 'workflow_dispatch' && vars.PACKAGE_PRUNE_LIVE == 'true')) }}
 ```
 
 #### pr-comments
@@ -1114,13 +1014,6 @@ never posts the comment.
     format: lcov
     file: coverage/lcov.info
 ```
-
-#### actions/package-prune
-
-The script behind [`package-prune.yml`](#package-prune) (`prune.js`, with `plan.js`, `pins.js`, `semver.js`
-and unit tests in `plan.test.js` over `tests/fixtures/package-prune`). Needs Node 18 or later and git.
-Inputs: `packages`, `token`, `pin-token` (required), `dry-run`, `keep-latest`, `max-deletions`,
-`min-age-hours`, `pin-repos`, `consumer-repos`, `require-pins`, as in the workflow. Dry run by default.
 
 #### actions/remote-builder
 

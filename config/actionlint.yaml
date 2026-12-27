@@ -7,12 +7,9 @@
 #
 # Keep `paths:` last: central-config appends repo-specific entries below it.
 # Custom self-hosted runner labels beyond actionlint's built-in set (self-hosted, Linux, X64,
-# Windows, ...). Without them, `runs-on: [self-hosted, Linux, X64, heavy]` fails validation.
+# Windows, ...). Without them, `runs-on: [self-hosted, Linux, X64, deploy]` fails validation.
 self-hosted-runner:
   labels:
-    # Runner pools (docs/ci-standard.md): heavy for builds/tests, light for lint/gates.
-    - heavy
-    - light
     # Deploy-only runner (see docs/ci-standard.md#deploy-runner).
     - deploy
     # CI runner group labels (the ephemeral Linux runners: `eclean` plus a size, `small` or `large`).
