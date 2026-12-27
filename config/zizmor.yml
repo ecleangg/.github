@@ -11,5 +11,3 @@ rules:
       # pr-comments.yml (workflow-templates/pr-comments.yml) only relays uploaded PR comment
       # artifacts; it never checks out or executes PR code, so workflow_run is safe.
       - pr-comments.yml
-      # package-prune.yml only reads and prunes packages after workflow_run; it runs no PR code.
-      - package-prune.yml
