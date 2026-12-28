@@ -32,4 +32,4 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write
-    uses: ecleangg/.github-private/.github/workflows/release-plz.yml@5de2dbaadd5c3c96f125b8e52a0cc6b87d8ec525 # main
+    uses: ecleangg/.github-private/.github/workflows/release-plz.yml@ba791d304f7e0a789e1918294a6c638f9c5584db # main
