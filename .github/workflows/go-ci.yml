@@ -36,7 +36,7 @@ on:
         type: string
         default: ""
       tools:
-        description: "Newline-separated `go install` targets pinned to a version (prebuilt once per tool list and Go version, kept in the runner cache), e.g. golang.org/x/vuln/cmd/govulncheck@v1.1.4"
+        description: "Newline-separated `go install` targets pinned to a version (prebuilt once per tool list and Go version, kept in the runner cache), e.g. golang.org/x/vuln/cmd/govulncheck@v1.11.0"
         type: string
         default: ""
       postgres:

@@ -276,9 +276,9 @@ jobs:
     outputs:
       blocking: ${{ steps.scan.outputs.blocking }}
     env:
-      TRUFFLEHOG_VERSION: 3.100.1
-      TRUFFLEHOG_SHA256_AMD64: b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
-      TRUFFLEHOG_SHA256_ARM64: 017b4f2124199c164579caff85c07839be1c79f6e5908b0f1dd3bccc775c6452
+      TRUFFLEHOG_VERSION: 3.101.0
+      TRUFFLEHOG_SHA256_AMD64: 6e23e5a51c4be627243c31300c3b00f0aa8582d8de691c6be1d0a0b4e4108b67
+      TRUFFLEHOG_SHA256_ARM64: 24238c8ce1fd697755db00a229378c629e1f99bef43649e26632e845c3dcf0ea
     steps:
       # The gate script below runs on Node.js, which the runners do not have.
       - name: Node.js
@@ -382,9 +382,9 @@ jobs:
     outputs:
       blocking: ${{ steps.gate.outputs.blocking }}
     env:
-      OSV_VERSION: 2.7.1
-      OSV_SHA256_AMD64: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
-      OSV_SHA256_ARM64: 983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81
+      OSV_VERSION: 2.8.1
+      OSV_SHA256_AMD64: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+      OSV_SHA256_ARM64: 883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc
     steps:
       # The gate script below runs on Node.js, which the runners do not have.
       - name: Node.js
@@ -549,9 +549,9 @@ jobs:
     outputs:
       blocking: ${{ steps.gate.outputs.blocking }}
     env:
-      OPENGREP_VERSION: 2.1.0
-      OPENGREP_SHA256_AMD64: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
-      OPENGREP_SHA256_ARM64: 3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092
+      OPENGREP_VERSION: 2.2.0
+      OPENGREP_SHA256_AMD64: c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74
+      OPENGREP_SHA256_ARM64: 135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca
     steps:
       # The gate script below runs on Node.js, which the runners do not have.
       - name: Node.js
@@ -570,7 +570,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: semgrep/semgrep-rules
-          ref: 16b9e6d45f10649f6a531ec4838ed9924372c3bc
+          ref: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
           path: .opengrep-rules
           fetch-depth: 1
           sparse-checkout: |

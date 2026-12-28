@@ -313,7 +313,7 @@ checks, audit, and the `CI` job. Go is the version `go.mod` pins, from the `setu
 | `env` | empty | `NAME=value` lines (no secrets) |
 | `filters` | `code: * !*.md ...` | `actions/changed-files` filters |
 | `full-patterns` | empty | Extra globs that make a pull request check everything |
-| `tools` | empty | `go install` targets pinned to a version, e.g. `golang.org/x/vuln/cmd/govulncheck@v1.1.4`. Built once per tool list and Go version, then restored from the runner cache (`actions/cache` on GitHub-hosted runners) |
+| `tools` | empty | `go install` targets pinned to a version, e.g. `golang.org/x/vuln/cmd/govulncheck@v1.11.0`. Built once per tool list and Go version, then restored from the runner cache (`actions/cache` on GitHub-hosted runners) |
 | `postgres` | empty | Postgres image for the tests (`DATABASE_URL` is set for the test and extra steps) |
 | `format` | gofmt on changed files (`ci-scope --ext go`) | Format check |
 | `lint` | `go vet $PACKAGES` | `$PACKAGES` is the affected packages or `./...` |
@@ -333,7 +333,7 @@ jobs:
       actions: read # Coverage baseline.
     uses: ecleangg/.github/.github/workflows/go-ci.yml@<sha> # <ref>
     with:
-      tools: golang.org/x/vuln/cmd/govulncheck@v1.1.4
+      tools: golang.org/x/vuln/cmd/govulncheck@v1.11.0
       audit: govulncheck ./...
 ```
 
@@ -971,7 +971,7 @@ Needs Docker. A composite action has no post step: `docker rm -f` the `container
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `image` | `postgres:18` | Image, pinned by tag or digest |
+| `image` | `postgres:19` | Image, pinned by tag or digest |
 | `database` | `test` | Database to create |
 | `user` | `postgres` | Superuser name |
 | `password` | `postgres` | Superuser password (throwaway) |

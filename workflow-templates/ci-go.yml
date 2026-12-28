@@ -22,7 +22,7 @@ jobs:
       actions: read # Coverage baseline.
     uses: ecleangg/.github/.github/workflows/go-ci.yml@66706d99de6eafa3cfba1dec1a81787b4cedd145 # main
     with:
-      tools: golang.org/x/vuln/cmd/govulncheck@v1.1.4
+      tools: golang.org/x/vuln/cmd/govulncheck@v1.11.0
       audit: govulncheck ./...
 
   # Keeps a release pull request open from Conventional Commits
