@@ -59,7 +59,7 @@ jobs:
       - name: Node.js (helper scripts)
         uses: $/.github/actions/setup-node
         with:
-          version: "26.15.0" # renovate: datasource=node-version depName=node
+          version: "26.15.1" # renovate: datasource=node-version depName=node
       - name: Scan the image
         uses: $/.github/actions/trivy-image
         with:
