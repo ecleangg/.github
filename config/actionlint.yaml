@@ -16,6 +16,8 @@ self-hosted-runner:
     - eclean
     - small
     - large
+    # GitHub-hosted, generally available, unknown to actionlint 1.7.12.
+    - ubuntu-26.04
 
 paths:
   .github/workflows/**/*.{yml,yaml}:
