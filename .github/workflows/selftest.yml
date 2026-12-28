@@ -573,7 +573,7 @@ jobs:
     uses: ./.github/workflows/trivy-image-scheduled.yml
     with:
       # A public ghcr image of ours would be better, but none is guaranteed to exist; this is small.
-      image: ghcr.io/trufflesecurity/trufflehog:3.100.1
+      image: ghcr.io/trufflesecurity/trufflehog:3.101.0
       runs-on: ubuntu-slim
 
   selftest:
