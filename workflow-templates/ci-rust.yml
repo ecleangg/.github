@@ -19,7 +19,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: ecleangg/.github/.github/workflows/rust-ci.yml@a3094126ad990824702f6a7926abd71f4c245b24 # main
+    uses: ecleangg/.github/.github/workflows/rust-ci.yml@82684a886229004e66bf58455d11edeee33a78dc # main
     with:
       tools: cargo-deny
       audit: cargo deny check advisories
