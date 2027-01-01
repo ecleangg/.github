@@ -19,6 +19,6 @@ jobs:
   verify:
     permissions:
       contents: read
-    uses: ecleangg/.github/.github/workflows/verify.yml@1273f98f9cb7bacfd180e9e5dd77462ce3b00910 # main
+    uses: ecleangg/.github/.github/workflows/verify.yml@76b99f62f8640e04e58197fdc454a2ddf62d6075 # main
     with:
       command: make verify
