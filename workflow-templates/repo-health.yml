@@ -22,4 +22,4 @@ jobs:
       pull-requests: write
       actions: write
       id-token: write # eclean-ci app token for the stale job
-    uses: ecleangg/.github/.github/workflows/repo-health.yml@9756c0aa386f7f2b06bb19323c07f91b09c94f00 # main
+    uses: ecleangg/.github/.github/workflows/repo-health.yml@7536073600fdd9a7614f5644890eafdfc8a76931 # main
